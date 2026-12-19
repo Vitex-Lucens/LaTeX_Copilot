@@ -244,4 +244,10 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except BaseException:
+        import traceback
+        from smoke_test import annotate
+        annotate(f"LLM and compiler test failed on {sys.platform}", traceback.format_exc())
+        raise
