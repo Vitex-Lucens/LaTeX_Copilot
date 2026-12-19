@@ -2,7 +2,7 @@
 
 # Latex-Copilot
 
-An Overleaf-style LaTeX editor that runs on your own computer, with Claude built in.
+An Overleaf-style LaTeX editor that runs on your own computer, with Claude built in. You can also use other LLMs, and choose the LaTeX compiler.
 You get your project's files, the source and the compiled PDF side by side, plus a chat with Claude that can read and edit the whole project.
 You can also draw on the PDF and pin comments to it, and Claude makes the matching changes in the `.tex` files.
 No LaTeX source? Import a PDF, and Claude rebuilds it as an editable LaTeX document.
@@ -36,7 +36,7 @@ Then it installs the app and a `latex-copilot` command, and finishes with `latex
 The app itself needs no admin rights: it lives in `~/.local/share/latex-copilot` (Windows: `%LOCALAPPDATA%\latex-copilot`).
 Installing TeX and the other tools asks for your password (macOS, Linux) or for permission (Windows).
 
-The installer also adds a **Latex-Copilot app icon**: in Launchpad and Spotlight (macOS), the Start menu and the desktop (Windows), or the applications menu (Linux). The installer offers to sign you in to Claude straight away (it opens your browser). If you skip that, Latex-Copilot shows a **Sign in** button in its chat panel. It uses your own Claude account (Pro, Max, Team or Enterprise, or an Anthropic Console account), so there's no API key to manage.
+The installer also adds a **Latex-Copilot app icon**: in Launchpad and Spotlight (macOS), the Start menu and the desktop (Windows), or the applications menu (Linux). The installer offers to sign you in to Claude straight away (it opens your browser). If you skip that, Latex-Copilot shows a **Sign in** button in its chat panel. It uses your own Claude account (Pro, Max, Team or Enterprise, or an Anthropic Console account), so there's no API key to manage. To use another LLM instead, see [Use another LLM](#use-another-llm).
 
 - **From a copy** of this repository (a git clone or the zip): run `./install.sh` (macOS, Linux), or double-click `install.cmd` (Windows).
 - **To update:** run the installer again. When a new version is out, Latex-Copilot shows **Update** in its toolbar.
@@ -65,7 +65,7 @@ Latex-Copilot finds the main document (the file with `\documentclass`) by itself
 | **Project files** (left) | Open files in tabs. Create files and folders, upload or drag in images, rename, delete. **★** makes a file the *main* document. Deleted files go to `~/.cache/latex-copilot/trash`, so you can get them back. |
 | **Editor** | LaTeX highlighting, with separate undo per tab. **Ctrl+S** saves everything and recompiles. **Ctrl+F** finds text. **Ctrl+Enter** shows the cursor's line in the PDF. |
 | **PDF** | **Select** tool: click any text to jump to its source line, in whichever file it lives. **Pencil** and **Comment**: mark up the page for Claude. **Eraser** removes marks. Zoom with **−/+**. |
-| **Claude** (right) | The chip next to "Claude" shows whether you're connected; click it to sign in or to see the account. Ask questions ("is the notation in chapter 2 consistent?") or ask for edits ("shorten the abstract", "split the results into its own file"). Your pencil marks and comments are sent with your next message. With **Include position** ticked, Claude also sees your current file, line and any selected text. Claude's edits are highlighted in green, the PDF recompiles, and **Undo Claude edit** reverts the last one. **Stop** interrupts Claude; **New chat** starts a fresh conversation. Under the message box, pick the **model** (Opus writes best, Sonnet costs about half as much, Haiku is much cheaper and fine for small fixes) and the **effort** (low = quicker and cheaper). |
+| **Claude** (right) | The chip next to "Claude" shows whether you're connected; click it to sign in or to see the account. Ask questions ("is the notation in chapter 2 consistent?") or ask for edits ("shorten the abstract", "split the results into its own file"). Your pencil marks and comments are sent with your next message. With **Include position** ticked, Claude also sees your current file, line and any selected text. Claude's edits are highlighted in green, the PDF recompiles, and **Undo AI edit** reverts the last one. **Stop** interrupts Claude; **New chat** starts a fresh conversation. Under the message box, pick the **model** (Opus writes best, Sonnet costs about half as much, Haiku is much cheaper and fine for small fixes) and the **effort** (low = quicker and cheaper). |
 | **Layout** | Drag the thin bars between panes to resize them (double-click a bar to reset). The buttons at the far left and right hide the file tree and the chat. Choose Light, Dark or Auto theme; the **◐** button switches the PDF to a dark blue-green reading mode. |
 
 ### Import a PDF (no LaTeX source needed)
@@ -88,13 +88,31 @@ How it works: the app first takes the PDF apart on your computer. It measures th
 
 Conversion uses your Claude account like any other request: the model chosen under the chat box does the work. Opus is the most faithful; Sonnet costs about half as much and suits long documents. A 10-page document takes a few minutes. Generated files the final document doesn't use are moved to `import/unused/`, and the `import/` folder can be deleted once you're happy.
 
+### Use another LLM
+
+Pick **Add another LLM…** in the model menu under the message box, or click the chip at the top of the chat.
+Choose a service, paste your API key, press **Find models**, and save. Its models then appear in the model menu.
+
+- **Services:** OpenAI, Google Gemini, Anthropic's API, Mistral, DeepSeek, OpenRouter, and any other service that speaks the OpenAI protocol (`/v1/chat/completions`).
+- **On your own computer:** Ollama and LM Studio need no key, and nothing leaves your machine.
+- **The model must support tools** (function calling), which is how it reads and edits your files. To import PDFs well it should also be able to see images. Small local models often struggle with long edits.
+- **What it can do:** the same as Claude here. It reads and edits text files in the project folder, and nothing else. It can't run commands. Undo works the same way.
+- **Your key** is kept in `~/.cache/latex-copilot/llm.json`, which only you can read, and is only sent to that service.
+- Switching to another LLM starts a new conversation.
+
+### Choose the LaTeX compiler
+
+The menu next to **Recompile** sets the compiler for the project: pdfLaTeX, XeLaTeX, LuaLaTeX or [Tectonic](https://tectonic-typesetting.github.io). Those you haven't installed are greyed out.
+**Auto** uses what the document asks for in its first lines (`% !TEX program = xelatex`), or else `--engine`.
+LuaLaTeX and Tectonic ask you first, because they let a document change files outside its project. Tectonic downloads the packages a document needs, so it also works without a TeX installation (click-to-source then needs `synctex`).
+
 ### Options
 
 ```
 latex-copilot [PROJECT | MAIN.tex | FILE.pdf] [--engine pdf|xe|lua] [--model MODEL] [--port N] [--no-browser] [--latexmkrc] [--no-update-check] [--launch]
 ```
 
-- `--engine xe` or `--engine lua` compiles with XeLaTeX or LuaLaTeX. The default is pdfLaTeX. A first line `% !TEX program = xelatex` in the main file does the same for that document. A document that asks for LuaLaTeX this way (`% !TEX program = lualatex`) needs your OK first, in the PDF pane, because LuaLaTeX documents can run Lua code that changes your files.
+- `--engine xe` or `--engine lua` compiles with XeLaTeX or LuaLaTeX, unless you chose a compiler in the menu. The default is pdfLaTeX. A first line `% !TEX program = xelatex` in the main file does the same for that document. A document that asks for LuaLaTeX this way (`% !TEX program = lualatex`) needs your OK first, in the PDF pane, because LuaLaTeX documents can run Lua code that changes your files.
 - `--model` picks the Claude model. By default it uses your Claude Code default.
 - `--port` sets the port. If 8765 is busy, it uses the next free one automatically.
 - `--latexmkrc` uses the project's `latexmkrc` file. It's off by default because a `latexmkrc` is a program that runs on every compile: only use it for projects you trust (for example ones that need `-shell-escape`).
@@ -103,20 +121,38 @@ latex-copilot [PROJECT | MAIN.tex | FILE.pdf] [--engine pdf|xe|lua] [--model MOD
 
 ## Good to know
 
-- **Claude edits files directly.** It can only read and edit files inside the project folder, and it can't run commands. Every edit is highlighted and can be undone with **Undo Claude edit**. Using git in the project is still a good idea.
+- **Claude edits files directly.** It can only read and edit files inside the project folder, and it can't run commands. Every edit is highlighted and can be undone with **Undo AI edit**. Using git in the project is still a good idea.
 - **Usage:** Claude runs on your own Claude account, so it counts towards that account's usage. Each reply shows its model and cost. The header of the chat shows how big the conversation has become and what it has used so far. As a guide, an edit from PDF annotations costs about 2–3 cents on Sonnet, and a quick question on Haiku about a tenth of a cent.
 - **Keeping usage low:**
   - Use **Haiku** or **low effort** for small fixes.
   - Press **New chat** when you move on to something unrelated: every message re-sends the whole conversation, and the meter turns orange when it gets long.
   - Your PDF annotations are sent compactly: the text they cover, the matching `.tex` lines, and a small cropped image only for pencil marks.
   - Claude starts with only the file tools this app needs. None of your other Claude Code plugins, connectors or skills are loaded.
-- **Security:** the app runs on your computer and only accepts connections from your own browser, with its access key. Compiling never runs code from the project (no `latexmkrc`, no shell escape, no LuaLaTeX without your OK). If a document uses files from outside its project folder (that's how a document could copy private files into its PDF), the PDF is removed and the PDF pane lists them, until you allow them for that project. Claude can only read and edit files in the project. See [SECURITY.md](SECURITY.md).
-- **Privacy:** only what you send to Claude leaves your machine: your messages, the files it reads, and images of the pages you annotated. Importing a PDF sends Claude the extracted text and images of the pages. Once a day the app also asks GitHub for the latest version number (`--no-update-check` turns that off).
+- **Security:** the app runs on your computer and only accepts connections from your own browser, with its access key. Compiling never runs code from the project (no `latexmkrc`, no shell escape, no LuaLaTeX or Tectonic without your OK). If a document uses files from outside its project folder (that's how a document could copy private files into its PDF), the PDF is removed and the PDF pane lists them, until you allow them for that project. Claude can only read and edit files in the project. See [SECURITY.md](SECURITY.md).
+- **Privacy:** only what you send to Claude, or to the LLM you picked, leaves your machine: your messages, the files it reads, and images of the pages you annotated. Importing a PDF sends Claude the extracted text and images of the pages. Once a day the app also asks GitHub for the latest version number (`--no-update-check` turns that off).
 - **Problems?** Run `latex-copilot --check`. If the page shows "Lost connection", look at the terminal where Latex-Copilot is running, and at `~/.cache/latex-copilot/server.log`. To see exactly what was last sent to Claude, open `~/.cache/latex-copilot/last-prompt.md`.
+
+## Use it in Native
+
+There is also a version for [Native](https://app.withnative.ai), for teams that keep their work there. It's a separate app, in one file: [`native/latex-copilot.html`](native/latex-copilot.html). The installer above doesn't install it, and you don't need Native for the normal app.
+
+**To install it** in your Native workspace, paste this to an agent that is connected to Native (Claude Code, for example):
+
+> Install https://raw.githubusercontent.com/Vitex-Lucens/LaTeX_Copilot/main/native/latex-copilot.html as a Native app called LaTeX-Copilot (package `agent.latex-copilot`, contract `native.app.v2`, no needs or effects). Follow Native's app-builder guide. If it's already installed, update it.
+
+Then open it from **Home** in Native and approve it. Each person approves it for themselves. Give it access to **Everything** if you want to use an LLM or make PDFs from it: Native doesn't let an app limited to some folders start an agent.
+
+- **Where projects go:** choose the Native folder on the app's first page. On your computer, choose a usual folder for new projects there, or a folder for one project inside it.
+- **LaTeX files** are in Native, so your team can edit them, and are copied to your folder when you press **Send**, **Make PDF** or **Sync folder**. Changes you make in the folder are copied back the same way.
+- **PDFs and images** stay on your computer. The app never stores them in Native.
+- **LLMs and PDFs** need Native Desktop, and TeX on your computer.
+
+You can open the same project folder in the normal app, to draw on the PDF or import one.
 
 ## For developers
 
 You can run it straight from this folder with `python3 -m latex_copilot [project]`; it only uses the Python standard library.
+`python tests/llm_test.py` tests other LLMs (with a stand-in service) and the choice of compiler.
 `python tests/smoke_test.py` checks everything that depends on the system (compiling, SyncTeX, the PDF import, the server); GitHub Actions runs it on Windows, macOS and Ubuntu for every push (`.github/workflows/test.yml`).
 The PDF analysis can be run on its own, which is handy when working on it: `python3 -m latex_copilot.pdf_import original.pdf text.json out-folder`, where `text.json` is what `static/pdf-extract.js` returns for the PDF.
 To try the multi-part conversion on a short document, start the app with `LATEX_COPILOT_PART_PAGES=2` (or `LATEX_COPILOT_PART_WORDS`) set.

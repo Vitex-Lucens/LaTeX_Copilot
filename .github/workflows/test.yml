@@ -182,3 +182,5 @@ jobs:
         run: curl -fsSL "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/install.sh" | bash
       - name: Smoke test
         run: python tests/smoke_test.py
+      - name: LLM and compiler test
+        run: python tests/llm_test.py

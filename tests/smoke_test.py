@@ -6,6 +6,7 @@ extraction run under Node.js), that the generated layered LaTeX compiles, that t
 security measures: a project's latexmkrc doesn't run, files from outside the project never reach a PDF until
 allowed, documents can't write outside the project, a document can't pick LuaLaTeX by itself, biber doesn't
 run after outside reads, the server needs its access key, and project HTML is served as plain text.
+tests/llm_test.py covers other LLMs and the choice of compiler.
 Claude Code isn't needed. CI runs it on all three systems; it's also handy locally:
 
     python tests/smoke_test.py

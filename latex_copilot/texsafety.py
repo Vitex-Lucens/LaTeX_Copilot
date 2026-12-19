@@ -100,6 +100,14 @@ def recorded(fls: Path) -> list[tuple[str, str]]:
     return out
 
 
+def fls_from_rules(rules: str, cwd: Path) -> str:
+    """Tectonic's --makefile-rules as a .fls recorder file. It writes "outputs : input \\", then an input per line,
+    and doesn't escape spaces. (An output with a space comes out in pieces; its first piece still shows the folder.)"""
+    outputs, _, inputs = rules.partition(" : ")
+    reads = [line.strip() for line in re.split(r" \\\r?\n", inputs)]
+    return "\n".join([f"PWD {cwd}"] + [f"OUTPUT {w}" for w in outputs.split()] + [f"INPUT {r}" for r in reads if r]) + "\n"
+
+
 def refused(output: str, cwd: Path) -> list[tuple[str, str]]:
     """Reads that older TeX Live refused (openin_any=p), from TeX's output: a file reported missing that does
     exist. Worth listing all the same, so the user can allow it."""

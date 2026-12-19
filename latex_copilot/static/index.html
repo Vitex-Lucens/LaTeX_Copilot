@@ -83,6 +83,7 @@
   .seg > :hover, .seg > .active { position: relative; z-index: 1; }
   #zoomLabel { height: 30px; min-width: 52px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); margin-left: -1px;
     font: 500 12.5px system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--muted); background: var(--panel-2); }
+  #compiler { max-width: 150px; min-width: 0; text-overflow: ellipsis; }
   @media (max-width: 1640px) { #toPdf .lbl { display: none; } #toPdf { width: 30px; padding: 0; justify-content: center; } }
   @media (max-width: 1500px) {   /* keep the toolbar on one line: tools and Undo show icons (tooltips name them) */
     .seg button .lbl, #undoClaude .lbl { display: none; }
@@ -258,6 +259,13 @@
                    background: var(--panel); color: var(--ink); font: inherit; }
   #connect code { font: 11.5px ui-monospace, monospace; background: var(--code-bg); padding: 4px 6px; border-radius: 4px; word-break: break-all; }
   #connect pre { margin: 0; max-height: 100px; overflow: auto; font: 11px ui-monospace, monospace; color: var(--muted); white-space: pre-wrap; }
+  #connect .svc { display: flex; gap: 6px; align-items: center; }
+  #connect .svc > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #connect form { display: flex; flex-direction: column; gap: 6px; }
+  #connect form label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+  #connect form input, #connect form select { width: 100%; box-sizing: border-box; flex: none; }
+  #connect .says { min-height: 1.2em; }
+  #connect .says.bad { color: var(--err); }
   #connect a { color: var(--accent); cursor: pointer; }
 
   /* ---- start page and PDF import ---- */
@@ -292,6 +300,7 @@
   <span class="title" id="docName">Latex-Copilot</span>
   <span class="sep"></span>
   <button id="saveCompile" class="primary" title="Save all and recompile (Ctrl+S)"><i data-icon="play"></i><span class="lbl">Recompile</span></button>
+  <select id="compiler" title="LaTeX compiler for this project"></select>
   <button id="toPdf" title="Show the cursor's line in the PDF (Ctrl+Enter in the editor)"><i data-icon="locate"></i><span class="lbl">Source → PDF</span></button>
   <button id="viewOriginal" title="Show the PDF you imported, to compare with the LaTeX version (O)" hidden><i data-icon="compare"></i><span class="lbl">Original</span></button>
   <span class="sep"></span>
@@ -312,7 +321,7 @@
     <button id="zoomIn" class="icon" title="Zoom in"><i data-icon="plus"></i></button>
   </div>
   <span class="sep"></span>
-  <button id="undoClaude" title="Restore the files from before Claude's last edit" disabled><i data-icon="history"></i><span class="lbl">Undo Claude edit</span></button>
+  <button id="undoClaude" title="Restore the files from before the last AI edit" disabled><i data-icon="history"></i><span class="lbl">Undo AI edit</span></button>
   <span class="spacer"></span>
   <a id="updateLink" hidden target="_blank" rel="noopener"></a>
   <select id="theme" title="Theme">
@@ -321,7 +330,7 @@
     <option value="dark">Dark</option>
   </select>
   <button id="pdfInvert" class="icon" title="Dark PDF pages"><i data-icon="contrast"></i></button>
-  <button id="toggleAside" class="icon" title="Show/hide the Claude chat"><i data-icon="panelRight"></i></button>
+  <button id="toggleAside" class="icon" title="Show/hide the chat"><i data-icon="panelRight"></i></button>
 </header>
 <div id="banner"></div>
 <main>
@@ -352,11 +361,11 @@
   <div class="splitter" id="splitAside" title="Drag to resize · double-click to reset"></div>
   <aside>
     <div id="chatHead">
-      <h3>Claude</h3>
+      <h3 id="chatTitle">Claude</h3>
       <button id="claudeChip" class="sm chip" hidden></button>
-      <span id="ctxMeter" title="How much conversation Claude re-reads with each message, and what this chat has used so far"></span>
+      <span id="ctxMeter" title="How much conversation is re-read with each message, and what this chat has used so far"></span>
       <span class="spacer"></span>
-      <button id="stop" class="sm" title="Stop Claude"><i data-icon="stop"></i>Stop</button>
+      <button id="stop" class="sm" title="Stop"><i data-icon="stop"></i>Stop</button>
       <button id="newChat" class="sm" title="Start a fresh conversation"><i data-icon="newChat"></i>New chat</button>
     </div>
     <div id="connect" hidden></div>
@@ -364,17 +373,13 @@
     <div id="compose">
       <div id="attachInfo">Draw or comment on the PDF to attach annotations.</div>
       <ul id="commentList"></ul>
-      <textarea id="msg" placeholder="Ask Claude anything about the project, or describe a change…  (Enter to send, Shift+Enter for a new line)"></textarea>
+      <textarea id="msg" placeholder="Ask anything about the project, or describe a change…  (Enter to send, Shift+Enter for a new line)"></textarea>
       <div id="composeRow">
-        <label title="Tell Claude which file and line you're on, plus any selected text"><input type="checkbox" id="sendContext" checked> <span id="contextLabel">Include editor position</span></label>
+        <label title="Say which file and line you're on, plus any selected text"><input type="checkbox" id="sendContext" checked> <span id="contextLabel">Include editor position</span></label>
       </div>
       <div id="composeRow2">
-        <select id="model" title="Which Claude model answers. Opus writes best; Sonnet costs about half as much; Haiku is much cheaper and fine for small fixes.">
-          <option value="opus">Opus · best</option>
-          <option value="sonnet">Sonnet · ~½ cost</option>
-          <option value="haiku">Haiku · cheapest</option>
-        </select>
-        <select id="effort" title="How much Claude thinks before answering. Low is quicker and cheaper for simple edits.">
+        <select id="model" title="Which LLM answers. With Claude: Opus writes best, Sonnet costs about half as much, Haiku is much cheaper and fine for small fixes."></select>
+        <select id="effort" title="How much the LLM thinks before answering (if it can). Low is quicker and cheaper for simple edits.">
           <option value="">Effort: auto</option>
           <option value="low">Effort: low</option>
           <option value="medium">Effort: medium</option>
@@ -1028,7 +1033,7 @@ function updateEmpty(show = !pdfDoc) {
   }
   const name = esc(status.importSource || "the PDF");
   const checkBox = `<label class="check"><input type="checkbox" id="importCheck" ${store.get("importCheck", true) ? "checked" : ""}>
-    <span>Check the result against the original afterwards<br><small style="color:var(--muted)">Claude looks at each original page next to the compiled one and fixes differences. Costs a little more.</small></span></label>
+    <span>Check the result against the original afterwards<br><small style="color:var(--muted)">The LLM looks at each original page next to the compiled one and fixes differences. Costs a little more.</small></span></label>
     <label class="check"><input type="checkbox" id="importTidy" ${store.get("importTidy", true) ? "checked" : ""}>
     <span>Clean up the LaTeX at the end<br><small style="color:var(--muted)">One block of text per paragraph, named styles, a tidy preamble. The wording stays exactly the same and the pages are compared before and after.</small></span></label>`;
   const fine = `<p class="fine">Uses the model chosen under the chat box: Opus is the most faithful, Sonnet costs about half as much and suits long documents.
@@ -1036,16 +1041,16 @@ function updateEmpty(show = !pdfDoc) {
     + (status.gs ? "" : `<p class="warn">Importing needs Ghostscript, which isn't installed. Ubuntu/Debian: <code>sudo apt install ghostscript</code> · macOS: <code>brew install ghostscript</code></p>`);
   if (busy && jobKind === "import") {
     el.innerHTML = `<div class="welcome"><h2>Rebuilding ${name} as LaTeX…</h2>
-      <p>Follow along in the chat. Claude reads the extracted text and the page images and writes the LaTeX a few pages at a time; the app compiles it${store.get("importCheck", true) ? " and Claude checks it against the original" : ""}.</p>
+      <p>Follow along in the chat. The LLM reads the extracted text and the page images and writes the LaTeX a few pages at a time; the app compiles it${store.get("importCheck", true) ? " and the LLM checks it against the original" : ""}.</p>
       <p>The document opens here when it's done. Press Stop in the chat to cancel.</p></div>`;
   } else if (status.importSource) {
     el.innerHTML = `<div class="welcome" id="welcome"><img class="brand" src="/logo.png" alt="Latex-Copilot"><h2>Rebuild ${name} as LaTeX</h2>
-      <p>Claude rebuilds the PDF as an editable LaTeX document: text as real text, tables as tables, maths as maths, and figures as images with their labels as editable text on top.</p>
+      <p>The LLM you pick in the chat rebuilds the PDF as an editable LaTeX document: text as real text, tables as tables, maths as maths, and figures as images with their labels as editable text on top.</p>
       <div class="actions"><button class="primary" data-act="convert" ${status.gs ? "" : "disabled"}>${icon("play")}Convert to LaTeX</button>
         <button data-act="import">${icon("fileImport")}Choose another PDF…</button></div>${checkBox}${fine}</div>`;
   } else {
     el.innerHTML = `<div class="welcome" id="welcome"><img class="brand" src="/logo.png" alt="Latex-Copilot"><h2>No LaTeX document here yet</h2>
-      <p>Import a PDF and Claude rebuilds it as LaTeX: text as real text, tables as tables, maths as maths, and figures as images with their labels as editable text on top. Then edit it here like any other document.</p>
+      <p>Import a PDF and the LLM you pick in the chat rebuilds it as LaTeX: text as real text, tables as tables, maths as maths, and figures as images with their labels as editable text on top. Then edit it here like any other document.</p>
       <div class="actions"><button class="primary" data-act="import" ${status.gs ? "" : "disabled"}>${icon("fileImport")}Import a PDF…</button>
         <button data-act="blank">${icon("filePlus")}Start a blank document</button></div>${checkBox}
       <p class="fine">You can also drop a PDF here.</p>${fine}</div>`;
@@ -1535,7 +1540,7 @@ function setLive(partial, progress = "") {
   if (!live) { live = document.createElement("div"); live.className = "live"; chat.append(live); }
   live.innerHTML = partial
     ? `<div class="msg claude partial"><div class="bubble">${md(partial)}</div></div>`
-    : `<div class="typing">${esc((progress || "Claude is working").replace(/…$/, ""))}</div>`;
+    : `<div class="typing">${esc((progress || "Working").replace(/…$/, ""))}</div>`;
   if (progress) scrollChat(false);
 }
 
@@ -1547,7 +1552,7 @@ function scrollChat(force) {
 function note(msg, kind = "info") { renderItem({ kind, msg }); scrollChat(true); }
 
 function showHello() {
-  $("#chat").innerHTML = `<div class="hello">Chat with Claude about this project.<br>Ask questions, request edits across any of its files, or mark up the PDF with the pencil and comment tools and press Send.<br>Claude's edits are highlighted in green in the editor.</div>`;
+  $("#chat").innerHTML = `<div class="hello">Chat with Claude, or another LLM, about this project.<br>Ask questions, request edits across any of its files, or mark up the PDF with the pencil and comment tools and press Send.<br>Its edits are highlighted in green in the editor.</div>`;
 }
 
 async function syncChat() {
@@ -1598,7 +1603,7 @@ async function pollChat() {
       await loadPdf(true);
     }
   } catch (e) {
-    note("Couldn't refresh after Claude's turn: " + e.message, "error");
+    note("Couldn't refresh after the edit: " + e.message, "error");
   } finally {
     setBusy(false);
     setLive("");
@@ -1733,30 +1738,116 @@ async function refreshClaude(force = false) {
 }
 
 function renderClaude() {
-  const chip = $("#claudeChip");
-  if (!claude) { chip.hidden = true; return; }
-  const L = claude.login || {}, running = L.state === "running";
+  const chip = $("#claudeChip"), svc = pickedService();
+  $("#chatTitle").textContent = svc ? "Assistant" : "Claude";
+  if (!claude && !svc) { chip.hidden = true; return; }
+  const L = claude?.login || {}, running = L.state === "running";
+  const look = (cls, text, title) => { chip.className = "sm chip " + cls; chip.innerHTML = `<span class="dot"></span>${esc(text)}`; chip.title = title; };
   chip.hidden = false;
-  if (!claude.installed) { chip.className = "sm chip bad"; chip.innerHTML = '<span class="dot"></span>Claude Code missing'; chip.title = "Latex-Copilot needs Claude Code"; }
-  else if (claude.signedIn) { chip.className = "sm chip ok"; chip.innerHTML = '<span class="dot"></span>Connected'; chip.title = "Signed in to Claude" + (claude.account ? ": " + claude.account : ""); }
-  else { chip.className = "sm chip warn"; chip.innerHTML = '<span class="dot"></span>' + (running ? "Signing in…" : "Sign in"); chip.title = "Latex-Copilot needs your Claude account"; }
-  const show = !claude.installed || !claude.signedIn || connectOpen;
+  if (svc) look("ok", svc.name, `Using ${svc.name}. Click to change or add LLMs.`);
+  else if (!claude.installed) look("bad", "Claude Code missing", "Install Claude Code, or add another LLM");
+  else if (claude.signedIn) look("ok", "Connected", "Signed in to Claude" + (claude.account ? ": " + claude.account : "") + ". Click to add other LLMs.");
+  else look("warn", running ? "Signing in…" : "Sign in", "Sign in to Claude, or add another LLM");
+  const show = connectOpen || (!svc && (!claude.installed || !claude.signedIn));
   if (!show) { $("#connect").hidden = true; connectSig = ""; return; }
-  const sig = [claude.installed, claude.signedIn, L.state, L.url, connectOpen].join("|");
-  if (sig !== connectSig) { connectSig = sig; renderConnect(); }       // don't wipe a code being typed
+  const sig = [claude?.installed, claude?.signedIn, L.state, L.url, connectOpen, editSvc, JSON.stringify(services)].join("|");
+  if (sig !== connectSig) { connectSig = sig; renderConnect(); }       // don't wipe what's being typed
+}
+
+// ------------------------------------------------------------ other LLMs ----
+// Services that speak the OpenAI protocol, added here. The server keeps their keys; this page never gets them back.
+let services = [], presets = [], editSvc = null;      // editSvc: null, "new", or a service's id
+const CLAUDE_MODELS = [["opus", "Opus · best"], ["sonnet", "Sonnet · ~½ cost"], ["haiku", "Haiku · cheapest"]];
+const pickedService = () => services.find(s => $("#model").value.startsWith(`svc:${s.id}:`));
+
+async function refreshServices() {
+  try { ({ services, presets } = await api("/api/llm")); } catch { return; }
+  const el = $("#model"), want = store.get("model", "opus");
+  const opt = (v, t) => `<option value="${esc(v)}">${esc(t)}</option>`;
+  el.innerHTML = `<optgroup label="Claude">${CLAUDE_MODELS.map(m => opt(...m)).join("")}</optgroup>`
+    + services.map(s => `<optgroup label="${esc(s.name)}">${s.models.map(m => opt(`svc:${s.id}:${m}`, m)).join("")}</optgroup>`).join("")
+    + `<optgroup label="More">${opt("add", "Add another LLM…")}</optgroup>`;
+  el.value = want;
+  if (!el.value || el.value === "add") el.value = "opus";
+}
+
+function serviceList() {
+  return `${services.map(s => `<div class="svc"><span title="${esc(s.url)}"><b>${esc(s.name)}</b> · ${esc(s.models.join(", "))}</span>
+      <button class="sm" data-act="svc-edit" data-id="${s.id}">Change</button><button class="sm" data-act="svc-remove" data-id="${s.id}">Remove</button></div>`).join("")}
+    <div class="row3"><button data-act="svc-add">Add another LLM</button><button data-act="close">Close</button></div>`;
+}
+
+function serviceForm() {
+  const s = services.find(x => x.id === editSvc);
+  return `<h4>${s ? "Change " + esc(s.name) : "Add another LLM"}</h4>
+    <form autocomplete="off">
+      ${s ? "" : `<label>Service<select name="preset">${presets.map((p, i) => `<option value="${i}">${esc(p.name)}</option>`).join("")}<option value="">Other (OpenAI-compatible)</option></select></label>`}
+      <label>Name<input name="name" maxlength="60" value="${esc(s?.name || "")}"></label>
+      <label>Address<input name="url" spellcheck="false" placeholder="https://api.example.com/v1" value="${esc(s?.url || "")}"></label>
+      <label>API key<input name="key" type="password" autocomplete="new-password" placeholder="${s?.hasKey ? "Saved. Leave empty to keep it." : "Not needed for models on this computer"}"></label>
+      <label>Models, separated by commas<input name="models" spellcheck="false" list="modelNames" value="${esc((s?.models || []).join(", "))}"></label>
+      <datalist id="modelNames"></datalist>
+      <p class="says"></p>
+      <div class="row3"><button type="button" data-act="svc-check">Find models</button><button type="button" data-act="svc-save" class="primary">Save</button><button type="button" data-act="svc-cancel">Cancel</button></div>
+    </form>
+    <p>The model must support tools (function calling). Your messages and the files it reads go to this service, and it bills you for use.</p>`;
+}
+
+function usePreset() {
+  const f = $("#connect form").elements, p = presets[f.preset?.value];
+  if (!f.preset) return;
+  f.name.value = p ? p.name.replace(/ \(.*/, "") : ""; f.url.value = p?.url || ""; f.models.value = "";
+  $("#modelNames").innerHTML = "";
+}
+
+function formBody() {
+  const f = $("#connect form").elements;
+  return { id: editSvc === "new" ? null : editSvc, name: f.name.value, url: f.url.value, key: f.key.value,
+           models: f.models.value.split(",").map(m => m.trim()).filter(Boolean) };
+}
+
+async function serviceAction(act, id) {
+  const says = (text, bad) => { const p = $("#connect .says"); if (p) { p.textContent = text; p.classList.toggle("bad", !!bad); } };
+  if (act === "svc-add") { editSvc = "new"; connectOpen = true; renderClaude(); usePreset(); }
+  else if (act === "svc-edit") { editSvc = id; renderClaude(); }
+  else if (act === "svc-cancel") { editSvc = null; renderClaude(); }
+  else if (act === "svc-remove") {
+    const s = services.find(x => x.id === id);
+    if (!confirm(`Remove ${s.name} and its saved key?`)) return;
+    try { await api("/api/llm/remove", { body: { id } }); } catch (e) { return note(e.message, "error"); }
+    await refreshServices(); store.set("model", $("#model").value); renderClaude();
+  } else if (act === "svc-check") {
+    says("Asking…");
+    try {
+      const { models } = await api("/api/llm/models", { body: formBody() });
+      $("#modelNames").innerHTML = models.map(m => `<option value="${esc(m)}">`).join("");
+      says(models.length ? `It works: ${models.length} model${models.length === 1 ? "" : "s"}. ${models.slice(0, 12).join(", ")}${models.length > 12 ? "… (type to search the rest)" : ""}` : "It answered, but lists no models.");
+    } catch (e) { says(e.message, true); }
+  } else if (act === "svc-save") {
+    try {
+      const { service } = await api("/api/llm/save", { body: formBody() });
+      const now = $("#model").value;
+      store.set("model", now.startsWith(`svc:${service.id}:`) && service.models.includes(now.slice(5 + service.id.length)) ? now : `svc:${service.id}:${service.models[0]}`);
+      editSvc = null; connectOpen = false;
+      await refreshServices(); renderClaude();
+      note(`${service.name} is ready. Pick who answers under the message box.`, "ok");
+    } catch (e) { says(e.message, true); }
+  }
 }
 
 function renderConnect() {
-  const el = $("#connect"), c = claude, L = c.login || {};
+  const el = $("#connect"), c = claude || { installed: true, signedIn: true, unknown: true }, L = c.login || {};
   el.hidden = false;
+  if (editSvc) { el.innerHTML = serviceForm(); return; }
   if (!c.installed) {
     const cmd = c.os === "win" ? INSTALL_CMD.win : INSTALL_CMD.other;
     el.innerHTML = `<h4>Claude Code isn't installed</h4>
-      <p>Latex-Copilot works through Claude Code. Run the installer again (it installs Claude Code too), then restart Latex-Copilot:</p>
+      <p>To use Claude, run the installer again (it installs Claude Code too), then restart Latex-Copilot. Or add another LLM below.</p>
       <code>${esc(cmd)}</code><div class="row3"><button data-act="recheck">Check again</button></div>`;
+  } else if (c.unknown) {
+    el.innerHTML = "";
   } else if (c.signedIn) {
-    el.innerHTML = `<h4>Connected to Claude</h4><p>${esc(c.account || "Signed in")}. Latex-Copilot uses this account for everything Claude does here.</p>
-      <div class="row3"><button data-act="close">Close</button></div>`;
+    el.innerHTML = `<h4>Connected to Claude</h4><p>${esc(c.account || "Signed in")}. Latex-Copilot uses this account for everything Claude does here.</p>`;
   } else if (L.state === "running") {
     el.innerHTML = `<h4>Signing in to Claude…</h4><p>Finish signing in in your browser. This updates by itself when you're done.</p>
       ${L.url ? `<p>No browser window? <a href="${esc(L.url)}" target="_blank" rel="noopener noreferrer">Open the sign-in page</a></p>` : ""}
@@ -1769,11 +1860,13 @@ function renderConnect() {
       <p>Using an Anthropic Console (API) account? <a data-act="login-console">Sign in with that instead</a>. You can also run <code>claude</code> in a terminal and sign in there.</p>
       ${L.state === "failed" && L.output ? `<pre>${esc(L.output.slice(-600))}</pre>` : ""}`;
   }
+  if (L.state !== "running") el.innerHTML += `<h4>Other LLMs</h4>` + serviceList();
 }
 
 $("#connect").addEventListener("click", async e => {
-  const act = e.target.closest("[data-act]")?.dataset.act;
+  const btn = e.target.closest("[data-act]"), act = btn?.dataset.act;
   if (!act) return;
+  if (act.startsWith("svc-")) return serviceAction(act, btn.dataset.id);
   if (act === "login" || act === "login-console") {
     try { await api("/api/claude/login", { body: { console: act === "login-console" } }); } catch (err) { note(err.message, "error"); }
     pollLogin();
@@ -1790,8 +1883,12 @@ $("#connect").addEventListener("click", async e => {
     connectOpen = false; renderClaude();
   }
 });
-$("#connect").addEventListener("keydown", e => { if (e.target.id === "loginCode" && e.key === "Enter") e.target.nextElementSibling.click(); });
-$("#claudeChip").onclick = () => { connectOpen = !connectOpen; renderClaude(); };
+$("#connect").addEventListener("change", e => { if (e.target.name === "preset") usePreset(); });
+$("#connect").addEventListener("submit", e => { e.preventDefault(); serviceAction("svc-save"); });
+$("#connect").addEventListener("keydown", e => {
+  if (e.key === "Enter" && e.target.closest("form") && e.target.tagName === "INPUT") { e.preventDefault(); serviceAction("svc-save"); }
+ if (e.target.id === "loginCode" && e.key === "Enter") e.target.nextElementSibling.click(); });
+$("#claudeChip").onclick = () => { connectOpen = !connectOpen; editSvc = null; renderClaude(); };
 
 async function pollLogin() {
   if (loginPolling) return;
@@ -1809,11 +1906,11 @@ async function pollLogin() {
   }
 }
 
-// Before Claude is asked to do anything: is it ready? If not, show the card instead.
+// Before the LLM is asked to do anything: is it ready? If not, show the card instead.
 function claudeReady() {
-  if (!claude || (claude.installed && claude.signedIn !== false)) return true;
+  if (pickedService() || !claude || (claude.installed && claude.signedIn !== false)) return true;
   connectOpen = true; renderClaude();
-  note(claude.installed ? "Sign in to Claude first (above)." : "Claude Code isn't installed (see above).", "error");
+  note(claude.installed ? "Sign in to Claude first, or add another LLM (above)." : "Claude Code isn't installed. Install it, or add another LLM (above).", "error");
   return false;
 }
 
@@ -1841,10 +1938,39 @@ async function send() {
   }
 }
 $("#send").onclick = send;
-for (const id of ["model", "effort"]) {
-  $("#" + id).value = store.get(id, $("#" + id).value) ?? "";
-  $("#" + id).onchange = e => store.set(id, e.target.value);
+$("#effort").value = store.get("effort", "") ?? "";
+$("#effort").onchange = e => store.set("effort", e.target.value);
+$("#model").onchange = e => {
+  if (e.target.value === "add") { e.target.value = store.get("model", "opus"); if (!e.target.value) e.target.value = "opus"; return serviceAction("svc-add"); }
+  store.set("model", e.target.value);
+  renderClaude();
+};
+
+// --------------------------------------------------------------- compiler ----
+const ASK_COMPILER = {
+  lua: "LuaLaTeX lets a document run Lua code that can read and change any of your files. Use it for this project only if you trust its documents.",
+  tectonic: "Tectonic downloads the packages a document needs, and lets a document write files outside its project folder. Use it for this project only if you trust its documents.",
+};
+function renderCompiler() {
+  const c = status.compiler, el = $("#compiler");
+  if (!c || document.activeElement === el) return;
+  const name = id => c.options.find(o => o.id === id).name;
+  el.innerHTML = `<option value="auto">Auto (${name(c.auto)})</option>`
+    + c.options.map(o => `<option value="${o.id}"${o.installed ? "" : " disabled"}>${o.name}${o.installed ? "" : " (not installed)"}</option>`).join("");
+  el.value = c.chosen;
 }
+$("#compiler").onchange = async e => {
+  const el = e.target, want = el.value;
+  el.blur();
+  if (busy || (ASK_COMPILER[want] && !confirm(ASK_COMPILER[want]))) { renderCompiler(); return; }
+  setBusy(true);
+  try {
+    if (!(await saveAll())) return;
+    compiled(await api("/api/compiler", { body: { compiler: want } }), true);
+    await loadPdf(true);
+  } catch (err) { note("Couldn't change the compiler: " + err.message, "error"); }
+  finally { setBusy(false); }
+};
 
 // Context meter: every message re-sends the conversation, so long chats cost more per message.
 const LONG_CHAT = 60000;
@@ -1852,11 +1978,11 @@ let warnedLong = false;
 function updateMeter(j) {
   const m = $("#ctxMeter");
   if (!j.contextTokens) { m.textContent = ""; m.classList.remove("warn"); return; }
-  m.textContent = `${(j.contextTokens / 1000).toFixed(1)}k context · $${j.chatCost.toFixed(2)}`;
+  m.textContent = `${(j.contextTokens / 1000).toFixed(1)}k context${j.chatCost ? ` · $${j.chatCost.toFixed(2)}` : ""}`;
   const long = j.contextTokens > LONG_CHAT;
   m.classList.toggle("warn", long);
   m.title = m.textContent + " · " + (long ? "This conversation is long, so every message re-sends a lot of it. Start a New chat when you switch topics to keep replies cheaper and faster."
-                 : "How much conversation Claude re-reads with each message, and what this chat has used so far");
+                 : "How much conversation is re-read with each message, and what this chat has used so far");
   if (long && !warnedLong) {
     warnedLong = true;
     note(`This conversation is now ${Math.round(j.contextTokens / 1000)}k tokens, and every message re-sends it. Press New chat when you move on to something else to keep replies cheaper.`, "info");
@@ -1868,7 +1994,7 @@ $("#msg").addEventListener("keydown", e => {
 $("#stop").onclick = () => api("/api/cancel", { method: "POST" }).catch(() => {});
 $("#newChat").onclick = async () => {
   if (busy) return;
-  if (chatCursor > 0 && !confirm("Start a new conversation? Claude will forget this chat (your files are unchanged).")) return;
+  if (chatCursor > 0 && !confirm("Start a new conversation? This chat will be forgotten (your files are unchanged).")) return;
   try {
     await api("/api/chat/new", { method: "POST" });
     chatCursor = 0; warnedLong = false; showHello(); updateMeter({});
@@ -1882,7 +2008,7 @@ $("#chat").addEventListener("click", e => {
 function setBusy(b) {
   busy = b;
   document.body.classList.toggle("busy", b);
-  for (const id of ["send", "saveCompile", "undoClaude", "newChat", "newFile", "newFolder", "upload"]) $("#" + id).disabled = b;
+  for (const id of ["send", "saveCompile", "compiler", "undoClaude", "newChat", "newFile", "newFolder", "upload"]) $("#" + id).disabled = b;
   cm.setOption("readOnly", b);
   cm.getWrapperElement().classList.toggle("CodeMirror-readonly", b);
   if (!b) refreshStatus().then(s => { if (s) pdfMtime = s.pdfMtime; }).catch(() => {});
@@ -1905,7 +2031,7 @@ async function saveAndCompile() {
 $("#saveCompile").onclick = saveAndCompile;
 
 $("#undoClaude").onclick = async () => {
-  if (!confirm("Restore the files Claude changed in its last edit? Any edits you made to those files since then will be lost.")) return;
+  if (!confirm("Restore the files the last AI edit changed? Any edits you made to those files since then will be lost.")) return;
   setBusy(true);
   try {
     const res = await api("/api/undo", { method: "POST" });
@@ -1932,6 +2058,7 @@ async function refreshStatus() {
     || JSON.stringify(s.compile?.blocked || null) !== JSON.stringify(status.compile?.blocked || null);
   status = s;
   renderBlocked();
+  renderCompiler();
   renderUpdate();
   $("#undoClaude").disabled = busy || !s.canUndo;
   $("#viewOriginal").hidden = !(s.importSource && s.mainExists);
@@ -1960,6 +2087,7 @@ window.addEventListener("beforeunload", e => { if (anyDirty()) { e.preventDefaul
 (async () => {
   showHello();
   showPane("none");
+  await refreshServices();
   try {
     const s = await refreshStatus();
     pdfMtime = s.pdfMtime; treeSig = s.treeSig;
