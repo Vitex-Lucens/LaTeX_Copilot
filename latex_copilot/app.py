@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
 Latex-Copilot: an Overleaf-style local LaTeX editor for a project folder.
-Edit the source next to the compiled PDF, chat with Claude, and annotate the
-PDF (pencil + comments); Claude Code edits the source and the PDF recompiles.
+Edit the source next to the compiled PDF, chat with Claude (or another LLM), and annotate the
+PDF (pencil + comments); the LLM edits the source and the PDF recompiles.
 
 Usage:
     latex-copilot                       # the LaTeX project in the current folder (or an empty folder)
@@ -11,7 +11,8 @@ Usage:
     latex-copilot path/to/file.pdf      # rebuild a PDF as LaTeX, in a new folder next to it
     latex-copilot --check               # check that everything it needs is installed
 
-Requires: latexmk, synctex (TeX Live), and the `claude` CLI (signed in). Importing PDFs also needs Ghostscript.
+Requires: latexmk and synctex (TeX Live, MacTeX or MiKTeX), or Tectonic; and the `claude` CLI (signed in), or another
+LLM added in the chat panel. Importing PDFs also needs Ghostscript.
 Only the Python standard library is used. Server log: ~/.cache/latex-copilot/server.log
 """
 
@@ -47,10 +48,11 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 try:
     from . import __version__
-    from . import launcher, pdf_import, texsafety
+    from . import launcher, llm, pdf_import, texsafety
 except ImportError:  # run as a plain script
     __version__ = "dev"
     import launcher  # type: ignore[no-redef]
+    import llm  # type: ignore[no-redef]
     import pdf_import  # type: ignore[no-redef]
     import texsafety  # type: ignore[no-redef]
 
@@ -63,6 +65,7 @@ COOKIE = "latex_copilot"          # holds the access key in the browser
 TOKEN = ""                        # this user's access key, set in main()
 TRASH = CACHE / "trash"
 TRUST_FILE = CACHE / "trust.json"   # what the user allowed per project (outside every project, out of Claude's reach)
+LLM_FILE = CACHE / "llm.json"       # the LLM services the user added, with their keys
 REPO = "Vitex-Lucens/latex_AI_copilot"
 UPDATE: dict = {}                   # {"version", "url"} when a newer release is out
 ACTIVITY: dict = {}                 # "seen": a request came in (started from the app icon, the app stops when idle)
@@ -164,7 +167,10 @@ class State:
         self.job = {"state": "idle", "changes": {}}
         self.transcript: list[dict] = []   # chat history shown in the UI
         self.partial = ""                  # Claude's reply while it is still streaming
-        self.session_id: str | None = None # Claude conversation to resume
+        self.session_id: str | None = None # conversation to resume
+        self.session_via = "claude"        # who it is with: Claude Code, or the id of an LLM service
+        self.chats: dict[str, llm.Chat] = {}   # conversations with LLM services
+        self.who = "Claude"                # who is working, for the messages in the chat
         self.context_tokens = 0            # size of the conversation Claude saw on its last request
         self.chat_cost = 0.0               # usage cost of this conversation so far (USD equivalent)
         self.session_total = 0.0           # Claude Code's running cost total for the resumed session
@@ -290,14 +296,51 @@ def find_main(root: Path) -> Path | None:
 ENGINE_COMMENT = re.compile(r"^\s*%\s*!\s*TEX\s+(?:TS-)?program\s*=\s*(pdflatex|xelatex|lualatex)\b", re.I | re.M)
 
 
-def engine() -> str:
-    """The engine to compile with: a `% !TEX program = …` line at the top of the main file wins over --engine."""
+COMPILERS = {"pdf": "pdfLaTeX", "xe": "XeLaTeX", "lua": "LuaLaTeX", "tectonic": "Tectonic"}
+COMPILER_COMMANDS = {"pdf": "pdflatex", "xe": "xelatex", "lua": "lualatex", "tectonic": "tectonic"}
+
+
+def asked_engine() -> str:
+    """Without a choice from the menu: a `% !TEX program = …` line at the top of the main file wins over --engine."""
     try:
         head = "\n".join(S.tex.read_text(encoding="utf-8", errors="ignore").splitlines()[:30])
     except OSError:
         return S.engine
     m = ENGINE_COMMENT.search(head)
     return {"pdflatex": "pdf", "xelatex": "xe", "lualatex": "lua"}[m.group(1).lower()] if m else S.engine
+
+
+def engine() -> str:
+    """The engine to compile with: the one chosen in the menu for this project, or else what the document asks for."""
+    chosen = project_trust().get("compiler")
+    return chosen if chosen in COMPILERS else asked_engine()
+
+
+def compiler_installed(name: str) -> bool:
+    return bool(shutil.which(COMPILER_COMMANDS[name]) and (name == "tectonic" or shutil.which("latexmk")))
+
+
+def compiler_view() -> dict:
+    chosen = project_trust().get("compiler")
+    return {"chosen": chosen if chosen in COMPILERS else "auto", "used": engine(), "auto": asked_engine(),
+            "options": [{"id": k, "name": v, "installed": compiler_installed(k)} for k, v in COMPILERS.items()]}
+
+
+def choose_compiler(name: str):
+    """Remember the compiler for this project, and drop the last one's working files, which could confuse it."""
+    if name != "auto" and name not in COMPILERS:
+        raise ValueError("Unknown compiler")
+    before = engine()
+    data = texsafety.load_trust(TRUST_FILE)
+    entry = data.setdefault("projects", {}).setdefault(texsafety.key(str(S.root)), {})
+    entry.pop("compiler", None)
+    if name != "auto":
+        entry["compiler"] = name
+    save_trust(data)
+    if engine() != before:
+        for suffix in (".aux", ".fdb_latexmk", ".fls", ".log", ".out", ".toc", ".xdv"):
+            S.tex.with_suffix(suffix).unlink(missing_ok=True)
+    slog(f"compiler for {S.root}: {name}")
 
 
 TEX_DIST: dict = {}
@@ -325,6 +368,11 @@ def project_trust() -> dict:
     return texsafety.project_trust(TRUST_FILE, S.root)
 
 
+def save_trust(data: dict):
+    secure_cache()
+    TRUST_FILE.write_text(json.dumps(data, indent=1), encoding="utf-8")
+
+
 def trust_project(files: list[str] | None = None, lualatex: bool | None = None):
     """Remember what the user allowed for this project. It's kept outside the project, so a document (or Claude,
     which only works inside the project) can't allow anything itself."""
@@ -334,8 +382,7 @@ def trust_project(files: list[str] | None = None, lualatex: bool | None = None):
         entry["files"] = sorted(set(entry.get("files", [])) | set(files))
     if lualatex is not None:
         entry["lualatex"] = lualatex
-    secure_cache()
-    TRUST_FILE.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    save_trust(data)
     slog(f"allowed for {S.root}: " + ("LuaLaTeX" if lualatex else ", ".join(files or [])))
 
 
@@ -355,9 +402,15 @@ def compile_tex(force: bool = False) -> dict:
         return S.last_compile
     trust = project_trust()
     eng = engine()
-    if eng == "lua" and S.engine != "lua" and not trust.get("lualatex"):
+    if not compiler_installed(eng):
+        S.last_compile = {"ok": False, "errors": f"{COMPILERS[eng]} isn't installed on this computer (or latexmk, which "
+                          "runs it, isn't). Choose another compiler at the top, or install it.", "time": time.time()}
+        return S.last_compile
+    if eng == "tectonic":
+        return compile_tectonic(trust)
+    if eng == "lua" and S.engine != "lua" and trust.get("compiler") != "lua" and not trust.get("lualatex"):
         # The document picked LuaLaTeX itself. Its Lua code could change any file (TeX's limits don't apply to Lua),
-        # so LuaLaTeX needs the user's say-so: --engine lua, or allowed for this project in the PDF pane.
+        # so LuaLaTeX needs the user's say-so: --engine lua, chosen in the menu, or allowed for this project in the PDF pane.
         S.last_compile = {"ok": False, "errors": LUA_BLOCKED, "blocked": {"kind": "lualatex"}, "time": time.time()}
         slog(f"compile {rel(S.tex)} blocked: the document asks for LuaLaTeX")
         return S.last_compile
@@ -383,11 +436,40 @@ def compile_tex(force: bool = False) -> dict:
         # below covers. Not once the user has allowed files outside the project, as TeX would refuse those.
         env["openout_any"] = "p"
         env["max_print_line"] = "1000"     # long file names in messages stay on one line
-        if not trust.get("files"):
+        # Not for LuaLaTeX either: in TeX Live 2025 it then can't read LaTeX's own files, such as article.cls.
+        if not trust.get("files") and eng != "lua":
             env["openin_any"] = "p"
     with S.compile_lock:
         proc = subprocess.run(cmd, cwd=S.tex.parent, capture_output=True, text=True, encoding="utf-8",
                               errors="replace", stdin=subprocess.DEVNULL, env=env)
+    return compile_result(proc, trust)
+
+
+def compile_tectonic(trust: dict) -> dict:
+    """Tectonic: one program that downloads the packages a document needs. Even with --untrusted it lets a document
+    write outside its project, and it may run biber, so it's only used when the user chose it (never because a
+    document or the command line's default asks)."""
+    with tempfile.TemporaryDirectory(prefix="latex-copilot-") as tmp:
+        rules = Path(tmp) / "files.mk"
+        with S.compile_lock:
+            proc = subprocess.run(
+                [shutil.which("tectonic") or "tectonic", "-X", "compile", "--untrusted", "--synctex", "--keep-logs",
+                 "--makefile-rules", str(rules), S.tex.name], cwd=S.tex.parent, capture_output=True, text=True,
+                encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
+        # What it read and wrote, in the form TeX itself records it, for the same check as the other compilers.
+        fls = S.tex.with_suffix(".fls")
+        fls.unlink(missing_ok=True)
+        if rules.exists():
+            fls.write_text(texsafety.fls_from_rules(rules.read_text(encoding="utf-8", errors="replace"), S.tex.parent),
+                           encoding="utf-8")
+        elif proc.returncode == 0:
+            proc.returncode = 1
+            proc.stdout += "\nTectonic didn't report which files the document used, so the PDF was removed.\n"
+            S.pdf.unlink(missing_ok=True)
+    return compile_result(proc, trust)
+
+
+def compile_result(proc: subprocess.CompletedProcess, trust: dict) -> dict:
     ok = proc.returncode == 0
     errors = "" if ok else extract_errors(proc.stdout + "\n" + proc.stderr)
     # Files outside the project (other than TeX's own and fonts) that the document read or wrote: that's how a
@@ -417,6 +499,7 @@ def extract_errors(output: str) -> str:
     lines = output.splitlines()
     picked = []
     for i, line in enumerate(lines):
+        line = lines[i] = line.removeprefix("error: ")         # Tectonic's way of saying it
         m = re.match(r"^(\S+\.tex):(\d+):", line)
         if m or line.startswith("!"):
             chunk = lines[i:i + 4]
@@ -597,7 +680,7 @@ files, and only search the project when the location is unknown.
 - When the user asks for a change, edit the project's source files directly with your edit tools. Keep edits focused \
 and preserve the document's existing style, macros and structure. You may create new files (e.g. a new chapter) and \
 \\input them where appropriate.
-- Do not compile or run commands. The app recompiles after your turn and tells you if compilation fails.
+- Do not compile or run commands. The app compiles the document with {compiler}. It recompiles after your turn and tells you if compilation fails.
 - When the user only asks a question, answer it without editing anything.
 - Reply concisely in Markdown. Refer to source locations as path/file.tex:LINE relative to the project folder \
 (e.g. chapters/intro.tex:42); the user can click them."""
@@ -611,7 +694,7 @@ When the user compares with the original, look at the original page image."""
 
 
 def system_prompt(extra: str = "") -> str:
-    text = SYSTEM_PROMPT.format(main=rel(S.tex))
+    text = SYSTEM_PROMPT.format(main=rel(S.tex), compiler=COMPILERS[engine()])
     if (S.import_dir / "extraction.md").exists():
         text += "\n\n" + IMPORTED_NOTE
     return text + ("\n\n" + extra if extra else "")
@@ -671,6 +754,67 @@ MODELS = {"opus", "sonnet", "haiku"}
 EFFORTS = {"low", "medium", "high"}
 APP_TOOLS = "Read,Edit,Write,Glob,Grep"
 
+
+def picked_model(payload: dict) -> str | None:
+    """The model menu's choice: a Claude model, or `svc:<service>:<model>` for another LLM."""
+    m = payload.get("model")
+    return m if m in MODELS or (isinstance(m, str) and m.startswith("svc:")) else None
+
+
+def set_worker(model: str | None) -> str:
+    """Note who does the next job; returns who a conversation with them belongs to."""
+    svc = llm.find(LLM_FILE, model)
+    S.who = svc[1].rsplit("/", 1)[-1] if svc else "Claude"
+    return svc[0]["id"] if svc else "claude"
+
+
+def run_llm(prompt: str, extra_dirs: list[str], resume: str | None = None, model: str | None = None,
+            effort: str | None = None, system: str | None = None, images=()) -> tuple[bool, str, str | None]:
+    """One turn with whichever LLM was picked -> (ok, result or what went wrong, conversation to resume)."""
+    svc = llm.find(LLM_FILE, model)
+    if not svc:
+        if model and model.startswith("svc:"):
+            return False, "That LLM isn't set up any more. Pick another one under the message box.", None
+        return run_claude(prompt, extra_dirs, resume=resume, model=model, effort=effort, system=system)
+    service, name = svc
+    chat = S.chats.get(resume or "")
+    if resume and not chat:
+        return False, "That conversation is gone.", None
+    if not chat:
+        chat = llm.Chat(service["id"], system or system_prompt())
+        S.chats = {chat.id: chat}                            # only the current one is ever resumed
+
+    def on_text(t):
+        with S.lock:
+            S.partial += t
+
+    def on_message(t):
+        with S.lock:
+            S.partial = ""
+        log(t.strip(), "claude")
+
+    def on_usage(u):
+        for k in ("prompt_tokens", "completion_tokens"):
+            used[k] += u.get(k) or 0
+        if u.get("prompt_tokens"):
+            S.context_tokens = u["prompt_tokens"] + (u.get("completion_tokens") or 0)
+
+    used = {"prompt_tokens": 0, "completion_tokens": 0}
+    slog(f"asking {service['name']} (resume={'yes' if resume else 'no'})")
+    files = llm.Files(S.root, extra_dirs, TEXT_EXTS, lambda: walk_project()[1])
+    try:
+        return True, llm.run_turn(chat, service, name, effort, prompt, list(images), files, lambda: S.cancelled,
+                                  on_text, on_message, lambda tool, what: log(f"{tool} {what}", "tool"), on_usage), chat.id
+    except llm.Cancelled:
+        return False, "Stopped.", chat.id
+    except llm.LlmError as e:
+        return False, str(e), chat.id
+    finally:
+        with S.lock:
+            S.partial = ""
+        if used["prompt_tokens"]:
+            log(f"{name} · {used['prompt_tokens'] / 1000:.1f}k tokens read, {used['completion_tokens'] / 1000:.1f}k written"
+                f" · context {S.context_tokens / 1000:.1f}k tokens", "cost")
 
 def claude_command() -> list[str] | None:
     """How to start Claude Code on this computer, or None if it isn't installed."""
@@ -915,8 +1059,14 @@ def chat_worker(payload: dict):
                 path = imgdir / f"area-{a['n']}-page-{a['page']}.png"
                 path.write_bytes(base64.b64decode(a["png"].split(",", 1)[-1]))
                 images[a["n"]] = path
-        model = payload.get("model") if payload.get("model") in MODELS else None
+        model = picked_model(payload)
         effort = payload.get("effort") if payload.get("effort") in EFFORTS else None
+
+        via = set_worker(model)
+        if S.session_id and S.session_via != via:
+            log(f"Switched to {S.who}, which starts a new conversation.", "info")
+            S.session_id, S.context_tokens, S.session_total = None, 0, 0.0
+        S.session_via = via
 
         prompt = build_prompt(payload, images)
         try:  # keep the last prompt for troubleshooting ("what exactly did Claude get?")
@@ -924,14 +1074,15 @@ def chat_worker(payload: dict):
         except OSError:
             pass
         snap = take_snapshot()
-        ok, result, session = run_claude(prompt, [str(imgdir)], resume=S.session_id, model=model, effort=effort)
+        ok, result, session = run_llm(prompt, [str(imgdir)], resume=S.session_id, model=model, effort=effort,
+                                      images=images.values())
         if not ok and S.session_id and not S.cancelled and not session:
             log("Couldn't continue the previous conversation, so starting a new one.", "info")
-            ok, result, session = run_claude(prompt, [str(imgdir)], model=model, effort=effort)
+            ok, result, session = run_llm(prompt, [str(imgdir)], model=model, effort=effort, images=images.values())
         if session:
             S.session_id = session
         if not ok:
-            log(result or "Claude run failed", "info" if S.cancelled else "error")
+            log(result or f"{S.who} couldn't finish", "info" if S.cancelled else "error")
 
         changes, undo = diff_since(snap)
         comp_ok = True
@@ -940,10 +1091,10 @@ def chat_worker(payload: dict):
             log("Recompiling…", "status")
             comp = compile_tex()
             if not comp["ok"] and not S.cancelled:
-                log("Compilation failed. Asking Claude to fix it…", "error")
+                log(f"Compilation failed. Asking {S.who} to fix it…", "error")
                 fix = ("The document no longer compiles after your edits. Fix the errors below "
                        "without undoing the requested changes, then summarise the fix.\n\n" + comp["errors"])
-                _, _, session2 = run_claude(fix, [str(imgdir)], resume=S.session_id, model=model, effort=effort)
+                _, _, session2 = run_llm(fix, [str(imgdir)], resume=S.session_id, model=model, effort=effort)
                 if session2:
                     S.session_id = session2
                 comp = compile_tex()
@@ -1125,8 +1276,8 @@ def compile_and_fix(session: str | None, run) -> tuple[dict, str | None]:
     for _ in range(2):
         if comp["ok"] or S.cancelled or not session:
             break
-        log("It doesn't compile yet. Asking Claude to fix it…", "status")
-        S.progress = "Claude is fixing the compile errors…"
+        log(f"It doesn't compile yet. Asking {S.who} to fix it…", "status")
+        S.progress = f"{S.who} is fixing the compile errors…"
         _, _, session2 = run("The document doesn't compile. Fix these errors, keeping all the content (the app "
                              "recompiles after your turn, so don't mention compiling):\n\n" + comp["errors"], session)
         session = session2 or session
@@ -1252,7 +1403,7 @@ def final_pass(model, effort) -> bool:
             (CACHE / "last-prompt.md").write_text(prompt, encoding="utf-8")
         except OSError:
             pass
-        return run_claude(prompt, [], resume=resume, model=model, effort=effort, system=system)
+        return run_llm(prompt, [], resume=resume, model=model, effort=effort, system=system)
 
     def wording() -> str:
         return wording_change(before_words, words_of(pdf_text(S.pdf))) if S.pdf.exists() else "it didn't compile"
@@ -1264,7 +1415,7 @@ def final_pass(model, effort) -> bool:
         return False
 
     try:
-        S.progress = "Claude is cleaning up the LaTeX…"
+        S.progress = f"{S.who} is cleaning up the LaTeX…"
         log("Final pass: cleaning up the LaTeX so it's easy to read and edit, without changing the document…", "status")
         files = [rel(p) for p in text_files() if p.suffix == ".tex" and not rel(p).startswith(("figures/", "import/"))]
         ok, _, session = run("Do the final pass described in your instructions. The document's files: "
@@ -1272,14 +1423,14 @@ def final_pass(model, effort) -> bool:
         if S.cancelled:
             return undo("it was stopped")
         if not ok:
-            return undo("Claude couldn't finish it")
+            return undo(f"{S.who} couldn't finish it")
         comp, session = compile_and_fix(session, run)
         if not comp["ok"]:
             return undo("it didn't compile afterwards")
         change = wording()
         if change and session and not S.cancelled:
-            S.progress = "Claude is putting the original wording back…"
-            log("The wording changed in places; asking Claude to put it back…", "status")
+            S.progress = f"{S.who} is putting the original wording back…"
+            log(f"The wording changed in places; asking {S.who} to put it back…", "status")
             _, _, s2 = run(f"The wording changed in the final pass ({change}). Put it back exactly as it was, "
                            "keeping your other clean-ups.", session)
             session = s2 or session
@@ -1304,7 +1455,7 @@ def final_pass(model, effort) -> bool:
             count = (f" The document now has {len(after)} pages instead of {len(before)}." if len(after) != len(before)
                      and len(before) < FINAL_PAGES else "")
             if images:
-                S.progress = "Claude is comparing the pages before and after…"
+                S.progress = f"{S.who} is comparing the pages before and after…"
                 log(f"Comparing {len(changed)} page{'s' * (len(changed) != 1)} that changed with how they looked before…",
                     "status")
                 _, _, s2 = run("These pages look different after your clean-up. Each image shows a page before (left) "
@@ -1317,7 +1468,7 @@ def final_pass(model, effort) -> bool:
                 if change:
                     return undo(f"the wording would have changed ({change[:300]})")
         log("Final pass done: the LaTeX is cleaned up, with the same wording"
-            + (f"; Claude compared the {len(changed)} page{'s' * (len(changed) != 1)} that changed with before." if changed
+            + (f"; {S.who} compared the {len(changed)} page{'s' * (len(changed) != 1)} that changed with before." if changed
                else " and the same pages."), "info")
         return True
     finally:
@@ -1375,8 +1526,9 @@ def restore_unused(moved: list[str]):
 
 def import_worker(payload: dict):
     """The whole PDF import, as one job: analyse, convert part by part, compile, check, tidy."""
-    model = payload.get("model") if payload.get("model") in MODELS else None
+    model = picked_model(payload)
     effort = payload.get("effort") if payload.get("effort") in EFFORTS else None
+    set_worker(model)
     check = payload.get("check", True)
     ok_all = False
     try:
@@ -1392,7 +1544,7 @@ def import_worker(payload: dict):
         pages = analysis["pages"]
         notes = []
         if analysis["scanned_pages"]:
-            notes.append(f"no text layer on {page_range(analysis['scanned_pages'])} (Claude will read those from the images)")
+            notes.append(f"no text layer on {page_range(analysis['scanned_pages'])} ({S.who} will read those from the images)")
         if analysis["designed_pages"]:
             notes.append(f"{page_range(analysis['designed_pages'])} look{'s' * (len(analysis['designed_pages']) == 1)} designed")
         log(f"{name}: {len(pages)} page{'s' * (len(pages) != 1)}, {analysis['words']:,} words, {analysis['figures']} "
@@ -1409,7 +1561,7 @@ def import_worker(payload: dict):
                 f = S.root / "content" / f"part-{i}.tex"
                 if not f.exists():
                     f.write_text(f"% Part {i}: {page_range(ns)} of the original (not converted yet)\n", encoding="utf-8")
-            log(f"Converting it in {len(parts)} parts of a few pages each, so every page gets Claude's full attention.", "info")
+            log(f"Converting it in {len(parts)} parts of a few pages each, so every page gets {S.who}'s full attention.", "info")
         system = system_prompt((PROMPTS / "pdf-import.md").read_text(encoding="utf-8"))
 
         def run(prompt, resume=None):
@@ -1417,21 +1569,21 @@ def import_worker(payload: dict):
                 (CACHE / "last-prompt.md").write_text(prompt, encoding="utf-8")
             except OSError:
                 pass
-            return run_claude(prompt, [], resume=resume, model=model, effort=effort, system=system)
+            return run_llm(prompt, [], resume=resume, model=model, effort=effort, system=system)
 
         for k, ns in enumerate(parts):
             if S.cancelled:
                 break
             label = f" (part {k + 1} of {len(parts)})" if len(parts) > 1 else ""
-            S.progress = f"Claude is rebuilding {page_range(ns)}{label}…"
+            S.progress = f"{S.who} is rebuilding {page_range(ns)}{label}…"
             log(f"Rebuilding {page_range(ns)}{label}…", "status")
             ok, result, session = run(part_prompt(k, parts, analysis))
             if not ok:
-                log(result or "Claude couldn't finish this part.", "info" if S.cancelled else "error")
+                log(result or f"{S.who} couldn't finish this part.", "info" if S.cancelled else "error")
                 break
             comp, session = compile_and_fix(session, run)
             if check and comp["ok"] and not S.cancelled:
-                S.progress = f"Claude is comparing {page_range(ns)} with the original…"
+                S.progress = f"{S.who} is comparing {page_range(ns)} with the original…"
                 shown = render_check_pages(None if len(parts) == 1 else f"content/part-{k + 1}.tex")
                 if shown:
                     log(f"Checking {page_range(ns)} against the original…", "status")
@@ -1560,7 +1712,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def busy(self) -> bool:
         if S.job["state"] == "running":
-            self.send_json({"error": "Claude is working; wait for it to finish."}, 409)
+            self.send_json({"error": f"{S.who} is working; wait for it to finish."}, 409)
             return True
         return False
 
@@ -1612,6 +1764,7 @@ class Handler(BaseHTTPRequestHandler):
                 "pdfExists": S.pdf.exists(),
                 "pdfMtime": S.pdf.stat().st_mtime if S.pdf.exists() else 0,
                 "compile": S.last_compile,
+                "compiler": compiler_view(),
                 "update": UPDATE or None,
                 "canUndo": bool(S.undo),
                 "job": {"state": S.job["state"]},
@@ -1664,6 +1817,8 @@ class Handler(BaseHTTPRequestHandler):
                 threading.Timer(5, lambda: proc.poll() is None and kill_tree(proc)).start()
                 LOGIN["state"] = "done"
             return self.send_json({**st, "login": login_view()})
+        if path == "/api/llm":
+            return self.send_json({"services": [llm.public(s) for s in llm.load(LLM_FILE)], "presets": llm.PRESETS})
         if path == "/api/chat":
             since = int(q.get("since", 0))
             with S.lock:
@@ -1695,6 +1850,33 @@ class Handler(BaseHTTPRequestHandler):
     def route_post(self):
         if self.path == "/api/compile":
             return self.send_json(compile_tex())
+
+        if self.path == "/api/compiler":
+            if self.busy():
+                return
+            choose_compiler(self.read_json().get("compiler", ""))
+            return self.send_json(compile_tex(force=True))
+
+        if self.path == "/api/llm/save":
+            secure_cache()
+            return self.send_json({"service": llm.public(llm.save_service(LLM_FILE, self.read_json()))})
+
+        if self.path == "/api/llm/remove":
+            llm.remove_service(LLM_FILE, self.read_json()["id"])
+            return self.send_json({"ok": True})
+
+        if self.path == "/api/llm/models":
+            # Try an address and key before saving them. Without a key, the saved one is used, for its own address only.
+            body = self.read_json()
+            url, key = llm.clean_url(body.get("url", "")), (body.get("key") or "").strip()
+            old = next((s for s in llm.load(LLM_FILE) if s["id"] == body.get("id")), None)
+            if not key and old and urlparse(old["url"])[:2] == urlparse(url)[:2]:
+                key = old.get("key", "")
+            try:
+                return self.send_json({"models": llm.list_models(
+                    {"name": body.get("name") or urlparse(url).hostname, "url": url, "key": key})})
+            except llm.LlmError as e:
+                return self.send_json({"error": str(e)}, 400)
 
         if self.path == "/api/trust":
             # Only what the last compile reported can be allowed, never paths sent in the request.
@@ -1795,7 +1977,7 @@ class Handler(BaseHTTPRequestHandler):
             payload = self.read_json()
             with S.lock:
                 if S.job["state"] == "running":
-                    return self.send_json({"error": "Claude is still working on the last message."}, 409)
+                    return self.send_json({"error": f"{S.who} is still working on the last message."}, 409)
                 S.job = {"state": "running", "changes": {}}
                 S.cancelled = False
             log((payload.get("message") or "").strip() or "(annotations only)", "user",
@@ -1835,7 +2017,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"error": pdf_import.GS_MISSING}, 400)
             with S.lock:
                 if S.job["state"] == "running":
-                    return self.send_json({"error": "Claude is still working on the last message."}, 409)
+                    return self.send_json({"error": f"{S.who} is still working on the last message."}, 409)
                 S.job = {"state": "running", "changes": {}, "kind": "import"}
                 S.cancelled = False
             pages = len((payload.get("text") or {}).get("pages") or [])
@@ -1869,10 +2051,11 @@ class Handler(BaseHTTPRequestHandler):
 
         if self.path == "/api/chat/new":
             if S.job["state"] == "running":
-                return self.send_json({"error": "Stop Claude first."}, 409)
+                return self.send_json({"error": f"Stop {S.who} first."}, 409)
             with S.lock:
                 S.transcript = []
                 S.session_id = None
+                S.chats = {}
                 S.context_tokens = 0
                 S.chat_cost = 0.0
                 S.session_total = 0.0
@@ -1898,7 +2081,7 @@ class Handler(BaseHTTPRequestHandler):
             S.undo = None
             with S.lock:
                 S.job["changes"] = {}
-            log("Undid Claude's last edit (" + (", ".join(changed) or "no changes") + ").", "info")
+            log("Undid the last AI edit (" + (", ".join(changed) or "no changes") + ").", "info")
             return self.send_json({"restored": changed, "compile": compile_tex()})
 
         self.send_error(404)
@@ -1974,7 +2157,10 @@ def check_requirements() -> bool:
     ok &= py_ok
 
     latexmk = shutil.which("latexmk")
-    if not latexmk:
+    tectonic = shutil.which("tectonic")
+    if not latexmk and tectonic:
+        line(None, "latexmk", "not installed, so choose Tectonic as the compiler. For the others: " + hint("tex"))
+    elif not latexmk:
         line(False, "latexmk", "a TeX distribution is needed: " + hint("tex"))
         ok = False
     else:
@@ -1982,18 +2168,28 @@ def check_requirements() -> bool:
         works = "latexmk" in out.lower() and rc == 0
         line(works, "latexmk", first_line(out) if works else (hint("perl") or first_line(out)))
         ok &= works
+    if tectonic:
+        line(True, "tectonic", first_line(run([tectonic, "--version"])[1]) + "  (optional compiler)")
     synctex = shutil.which("synctex")
-    line(bool(synctex), "synctex", first_line(run([synctex, "--version"])[1]) if synctex else "comes with TeX: " + hint("tex"))
-    ok &= bool(synctex)
+    line(bool(synctex) or (None if tectonic else False), "synctex", first_line(run([synctex, "--version"])[1]) if synctex else "comes with TeX: " + hint("tex"))
+    ok &= bool(synctex or tectonic)
 
     gs = pdf_import.gs_path()
     print(f"  {'OK ' if gs else 'missing':<7}  {'gs':<10} " +
           (first_line(run([gs, "--version"])[1]) + "  (for importing PDFs)" if gs else
            "only needed to import PDFs: " + hint("gs")))
 
+    services = llm.load(LLM_FILE)
+    if services:
+        line(True, "LLMs", ", ".join(s["name"] for s in services) + "  (added in the chat panel)")
     claude = claude_command()
+    if not claude and services:
+        line(None, "claude", "Claude Code isn't installed; your other LLMs work without it")
+        print("\nAll set." if ok else f"\nInstall the missing pieces above (or run {INSTALLER} again), then run `latex-copilot --check`.")
+        return ok
     if not claude:
-        line(False, "claude", "Claude Code is needed: " + hint("claude") + ", then run `claude` once to sign in")
+        line(False, "claude", "Claude Code is needed: " + hint("claude") + ", then run `claude` once to sign in. "
+             "Or add another LLM in Latex-Copilot's chat panel")
         print(f"\nInstall the missing pieces above (or run {INSTALLER} again), then run `latex-copilot --check`.")
         return False
     line(True, "claude", first_line(run([*claude, "--version"])[1]))
@@ -2005,7 +2201,7 @@ def check_requirements() -> bool:
     line(signed_in, "sign-in", "signed in to Claude" if signed_in else
          "use Sign in in Latex-Copilot's chat panel, or run `claude` once in a terminal" if signed_in is False else
          "couldn't check; run `claude` once in a terminal to make sure you're signed in")
-    ok &= signed_in is not False
+    ok &= signed_in is not False or bool(services)
     print("\nAll set." if ok else f"\nInstall the missing pieces above (or run {INSTALLER} again), then run `latex-copilot --check`.")
     return ok
 
@@ -2159,7 +2355,9 @@ def main():
         root, tex = target.parent, target
     else:
         sys.exit(f"Not a folder, .tex or .pdf file: {target}")
-    missing = [t for t in ("latexmk", "synctex", "claude") if not shutil.which(t)]
+    missing = [t for t in ("latexmk", "synctex") if not shutil.which(t) and not shutil.which("tectonic")]
+    if not claude_command() and not llm.load(LLM_FILE):
+        missing.append("claude (or another LLM, added in the chat panel)")
     if missing:
         print(f"warning: not found: {', '.join(missing)}. Run `latex-copilot --check` for help.", file=sys.stderr)
 
