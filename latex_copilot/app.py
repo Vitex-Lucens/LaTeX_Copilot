@@ -338,7 +338,7 @@ def choose_compiler(name: str):
         entry["compiler"] = name
     save_trust(data)
     if engine() != before:
-        for suffix in (".aux", ".fdb_latexmk", ".fls", ".out", ".toc", ".xdv"):
+        for suffix in (".aux", ".fdb_latexmk", ".fls", ".log", ".out", ".toc", ".xdv"):
             S.tex.with_suffix(suffix).unlink(missing_ok=True)
     slog(f"compiler for {S.root}: {name}")
 
@@ -436,7 +436,8 @@ def compile_tex(force: bool = False) -> dict:
         # below covers. Not once the user has allowed files outside the project, as TeX would refuse those.
         env["openout_any"] = "p"
         env["max_print_line"] = "1000"     # long file names in messages stay on one line
-        if not trust.get("files"):
+        # Not for LuaLaTeX either: in TeX Live 2025 it then can't read LaTeX's own files, such as article.cls.
+        if not trust.get("files") and eng != "lua":
             env["openin_any"] = "p"
     with S.compile_lock:
         proc = subprocess.run(cmd, cwd=S.tex.parent, capture_output=True, text=True, encoding="utf-8",

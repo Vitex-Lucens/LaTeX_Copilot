@@ -216,7 +216,11 @@ def main():
         if app.compiler_installed(name):
             assert res["ok"], (name, res)
             assert app.synctex_view("main.tex", 4), f"no SyncTeX with {name}"
-            print(app.COMPILERS[name], "compiles")
+            (proj / "main.tex").write_text(DOC.replace("Hello", "\\input{../secret.tex}"), encoding="utf-8")
+            res = app.compile_tex()
+            assert not res["ok"] and not (proj / "main.pdf").exists(), f"{name} put a file from outside in the PDF"
+            (proj / "main.tex").write_text("% !TEX program = xelatex\n" + DOC, encoding="utf-8")
+            print(app.COMPILERS[name], "compiles, and keeps files from outside the project out of the PDF")
         else:
             assert not res["ok"] and "isn't installed" in res["errors"], res
             print(app.COMPILERS[name], "isn't installed here")
