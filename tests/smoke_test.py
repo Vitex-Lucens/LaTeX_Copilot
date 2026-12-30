@@ -186,7 +186,9 @@ def main():
     assert mine and abs(mine[0][2] - box["x"]) < 2 and abs(mine[0][3] - box["y"]) < 4, (mine, box)
     here = app.synctex_edit_here(box["page"], box["x"] + 20, box["y"] + box["h"] / 2)
     assert here and here[0] == "main.tex" and abs(here[1] - line) <= 1, here
-    print(len(boxes), "boxes on the page; read here:", here)
+    body = app.synctex_map("body").get(box["page"], [])
+    assert body and any(r[0] - 2 <= box["x"] <= r[0] + r[2] and r[1] - 2 <= box["y"] <= r[1] + r[3] for r in body), (body, box)
+    print(len(boxes), "boxes on the page; read here:", here, "; text area:", body)
 
     step("PDF import: the text layer (pdf.js under Node.js), then the analysis")
     text_json = tmp / "text.json"

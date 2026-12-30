@@ -567,15 +567,17 @@ def synctex_view(relpath: str, line: int) -> dict | None:
 
 SP_PER_BP = 65781.76
 SYNC_RECORD = re.compile(r"^([\[(vhxkg$])(\d+),(\d+)(?:,-?\d+)?:(-?\d+),(-?\d+)(?::(-?\d+),(-?\d+),(-?\d+))?")
-SYNC_MAP = {"key": None, "pages": {}}
+SYNC_MAP = {"key": None, "pages": {}, "body": {}}
 SYNC_MAP_LOCK = threading.Lock()
 
 
-def synctex_map() -> dict[int, list[list]]:
+def synctex_map(part: str = "pages") -> dict[int, list[list]]:
     """The compiled PDF's SyncTeX file, read here rather than through the synctex program (one call per line would
     be slow, and Tectonic installs may not have it): {page: [[file, line, x, y, w, h], ...]}, the boxes each source
     line of the project's files made on that page, in PDF points from the page's top left. A line of text gets the
-    box of each printed line it put words or spaces in; an image or other box counts for the line that made it."""
+    box of each printed line it put words or spaces in; an image or other box counts for the line that made it.
+    With part="body": {page: [[x, y, w, h], ...]}, where the document's text runs on the page (not its header,
+    footer or background)."""
     f = S.tex.with_suffix(".synctex.gz")
     if not f.exists():
         f = S.tex.with_suffix(".synctex")
@@ -587,65 +589,103 @@ def synctex_map() -> dict[int, list[list]]:
     with SYNC_MAP_LOCK:
         if SYNC_MAP["key"] != key:
             try:
-                SYNC_MAP["pages"] = read_synctex(f)
+                SYNC_MAP["pages"], SYNC_MAP["body"] = read_synctex(f)
             except (OSError, EOFError, ValueError) as e:
                 slog(f"couldn't read {f.name}: {e}")
-                SYNC_MAP["pages"] = {}
+                SYNC_MAP["pages"], SYNC_MAP["body"] = {}, {}
             SYNC_MAP["key"] = key
-        return SYNC_MAP["pages"]
+        return SYNC_MAP[part]
 
 
-def read_synctex(f: Path) -> dict[int, list[list]]:
+def read_synctex(f: Path) -> tuple[dict[int, list[list]], dict[int, list[list]]]:
     unit, mag, files = 1.0, 1000.0, {}
-    out: dict[int, set] = {}
-    page, stack = 0, []        # open boxes: [kind, tag, line, x, top, w, h, fits, lines seen inside]
+    out: dict[int, list] = {}
+    body: dict[int, list] = {}
 
     def bp(n: str) -> float:
         return int(n) * unit * mag / 1000 / SP_PER_BP
 
-    def add(tag: int, line: int, box: tuple) -> None:
-        if tag in files and line > 0:
-            out.setdefault(page, set()).add((files[tag], line) + tuple(round(v, 1) for v in box))
+    def finish(page: int, root: list) -> None:
+        # The page is a tree of boxes: [kind, tag, line, x, top, w, h, contents]; a point is (kind, tag, line).
+        # What the output routine adds (header, footer, background) is tagged with the line TeX was reading when the
+        # page was shipped out, the same as the page's own box; so are the "current position" records (x) written
+        # then. Those are left out, except inside the boxes that hold the document's text (the page's body).
+        first = next((k for k in root[7] if k[0] in "[("), None)
+        shipped = (first[1], first[2]) if first else None
+        found: dict = {}      # (file, box) -> {line: how many of its records}
 
-    def inside(x: float, top: float, w: float, h: float) -> bool:
-        # Boxes in a scaled box (an \includegraphics) keep their unscaled size: those would be far too big.
-        outer = next((b for b in reversed(stack) if b[5] > 0 and b[6] > 0), None)
-        return not outer or (w <= outer[5] + 1 and h <= outer[6] + 1)
+        def add(tag: int, line: int, box, flow: bool) -> None:
+            if tag in files and line > 0 and (flow or (tag, line) != shipped):
+                n = found.setdefault((files[tag],) + tuple(round(v, 1) for v in box), {})
+                n[line] = n.get(line, 0) + 1
 
+        def walk(node: list, sized, target, flow: bool) -> set:
+            kind, tag, line, x, top, w, h, kids = node
+            if kind == "[" and not flow and any((k[1], k[2]) != shipped for k in kids):
+                flow = True
+                if w > 0 and h > 0:
+                    body.setdefault(page, []).append([round(x, 1), round(top, 1), round(w, 1), round(h, 1)])
+            # Boxes in a scaled box (an \includegraphics) keep their unscaled size: those would be far too big.
+            fits = w > 0 and h > 0 and (sized is None or (w <= sized[5] + 1 and h <= sized[6] + 1))
+            # A point belongs to the nearest line of text (hbox) around it of a sensible size. A box of no size (an
+            # overlay, such as a TikZ picture placed on the page) keeps its insides to itself.
+            here = None if kind == "[" else node if fits else None if w <= 0 or h <= 0 else target
+            outer = node if w > 0 and h > 0 else sized
+            seen: set = set()
+            for k in kids:
+                if len(k) == 3:                                   # a word, space or kern in a line
+                    if here is not None and not (k[0] == "x" and (k[1], k[2]) == shipped):
+                        add(k[1], k[2], here[3:7], flow)
+                        seen.add((k[1], k[2]))
+                elif k[0] in "vh":                                # a box with nothing SyncTeX looks into
+                    if k[5] > 0 and k[6] > 0 and (outer is None or (k[5] <= outer[5] + 1 and k[6] <= outer[6] + 1)):
+                        add(k[1], k[2], k[3:7], flow)
+                else:
+                    seen |= walk(k, outer, here, flow)
+            if kind == "(" and fits and seen <= {(tag, line)}:
+                add(tag, line, (x, top, w, h), flow)
+            return seen
+
+        for k in root[7]:
+            if k[0] in "[(":
+                walk(k, None, None, False)
+        # A printed line can hold words of several source lines (the end of one and the start of the next, or a
+        # space a macro left behind): it belongs to the one that put the most there. The last line of a paragraph
+        # or list item also gets one record from the line that ended it (the next \item, or the blank line).
+        if found:
+            out[page] = sorted([k[0], min(n, key=lambda ln: (-n[ln], ln)), *k[1:]] for k, n in found.items())
+
+    page, root, stack = 0, None, []
     with (gzip.open if f.suffix == ".gz" else open)(f, "rt", encoding="utf-8", errors="replace") as fh:
         for raw in fh:
             c = raw[:1]
             if c in "[(vhxkg$":
+                if not stack:
+                    continue
                 m = SYNC_RECORD.match(raw)
                 if not m:
                     continue
                 kind, tag, line = m.group(1), int(m.group(2)), int(m.group(3))
-                x, v = bp(m.group(4)), bp(m.group(5))
-                if kind in "[(":
+                if kind in "[(vh":
+                    x, v = bp(m.group(4)), bp(m.group(5))
                     w, h, d = (bp(m.group(i) or "0") for i in (6, 7, 8))
-                    fits = w > 0 and h + d > 0 and inside(x, v - h, w, h + d)
-                    stack.append([kind, tag, line, x, v - h, w, h + d, fits, set()])
-                elif kind in "vh":                                            # a box with nothing SyncTeX looks into
-                    w, h, d = (bp(m.group(i) or "0") for i in (6, 7, 8))
-                    if w > 0 and h + d > 0 and inside(x, v - h, w, h + d):
-                        add(tag, line, (x, v - h, w, h + d))
-                else:                                                         # a word, space or kern in a line
-                    for b in reversed(stack):
-                        if b[0] != "(":
-                            break
-                        if b[7]:
-                            add(tag, line, tuple(b[3:7]))
-                            b[8].add((tag, line))
-                            break
+                    node = [kind, tag, line, x, v - h, w, h + d, []]
+                    stack[-1][7].append(node if kind in "[(" else (kind, tag, line, x, v - h, w, h + d))
+                    if kind in "[(":
+                        stack.append(node)
+                else:
+                    stack[-1][7].append((kind, tag, line))
             elif c in ")]":
-                if stack:
-                    kind, tag, line, x, top, w, h, fits, seen = stack.pop()
-                    if kind == "(" and fits and seen <= {(tag, line)}:
-                        add(tag, line, (x, top, w, h))
-                    if stack:
-                        stack[-1][8] |= seen
+                if len(stack) > 1:
+                    stack.pop()
             elif c == "{":
-                page, stack = int(raw[1:].strip() or 0), []
+                page = int(raw[1:].strip() or 0)
+                root = ["{", 0, 0, 0, 0, 0, 0, []]
+                stack = [root]
+            elif c == "}":
+                if root is not None:
+                    finish(page, root)
+                root, stack = None, []
             elif raw.startswith("Input:"):
                 _, tag, name = raw.rstrip("\r\n").split(":", 2)
                 p = Path(name) if name else None
@@ -660,7 +700,7 @@ def read_synctex(f: Path) -> dict[int, list[list]]:
                 unit = float(raw[5:])
             elif raw.startswith("Magnification:"):
                 mag = float(raw[14:]) or 1000.0
-    return {n: sorted(list(b) for b in boxes) for n, boxes in out.items()}
+    return out, body
 
 
 def synctex_edit_here(page: int, x: float, y: float) -> tuple[str, int] | None:
@@ -1925,7 +1965,7 @@ class Handler(BaseHTTPRequestHandler):
             pages = synctex_map()
             if not pages:
                 return self.send_json({"error": "No SyncTeX file: recompile first"}, 404)
-            return self.send_json({"page": page, "boxes": pages.get(page, [])})
+            return self.send_json({"page": page, "boxes": pages.get(page, []), "body": synctex_map("body").get(page, [])})
         if path == "/api/sync/edit":
             try:
                 r = synctex_lookup(int(q["page"]), float(q["x"]), float(q["y"]))

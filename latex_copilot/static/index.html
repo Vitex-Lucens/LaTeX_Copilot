@@ -193,12 +193,59 @@
   .design .textLayer span.editing, .design .textLayer span.editing:hover { color: #111; background: #fff; box-shadow: 0 0 0 2px var(--accent); z-index: 1; }
   :root[data-pdfinvert] .design .textLayer span.editing { color: rgb(214, 230, 233); background: rgb(15, 43, 54); }
   .design .hud { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
-  .hud .outline { position: absolute; border: 1px dashed var(--accent); border-radius: 3px; }
-  .hud .outline.pinned, .hud .outline.picture { border-style: solid; }
-  .hud .grip { position: absolute; pointer-events: auto; cursor: grab; border-radius: 3px; background-color: var(--accent);
-    background-image: radial-gradient(rgba(255,255,255,.95) 1px, transparent 1.4px); background-size: 5px 5px; background-position: 2px 2px; }
-  .hud .grip:hover { filter: brightness(1.15); }
-  .hud .corner { position: absolute; pointer-events: auto; cursor: nwse-resize; background: #fff; border: 2px solid var(--accent); border-radius: 2px; }
+  .hud .outline { position: absolute; border: 1.5px solid rgba(37, 99, 235, .45); background: rgba(37, 99, 235, .035); border-radius: 6px; }
+  .hud .outline.pinned { border-color: var(--accent); }
+  .hud .outline.fixed { border: 1.5px dashed rgba(120, 120, 120, .55); background: none; }
+  .hud .outline.picture { border: 1.5px solid var(--accent); background: none; border-radius: 2px; }
+  .hud .grip { position: absolute; pointer-events: auto; cursor: grab; display: grid; place-items: center; border-radius: 6px;
+    color: #6b7280; background: #fff; border: 1px solid rgba(0, 0, 0, .14); box-shadow: 0 1px 3px rgba(0, 0, 0, .14); transition: background .1s, color .1s; }
+  .hud .grip svg { width: 10px; height: 16px; }
+  .hud .grip:hover { color: #fff; background: var(--accent); border-color: var(--accent); }
+  .hud .grip.fixed { cursor: not-allowed; opacity: .55; }
+  .hud .grip.fixed:hover { color: #6b7280; background: #fff; border-color: rgba(0, 0, 0, .14); }
+  .hud .outline.faint { border: 1px dashed rgba(224, 33, 138, .5); background: none; }
+  .hud .tag { position: absolute; transform: translateY(-100%); margin-top: -2px; padding: 2px 6px; border-radius: 4px; pointer-events: none; white-space: nowrap;
+    font: 600 10px/1.3 system-ui, sans-serif; color: #fff; background: rgba(37, 99, 235, .85); }
+  .hud .tag.fixed { background: rgba(107, 114, 128, .85); }
+  .hud .gap { position: absolute; pointer-events: auto; cursor: ns-resize; display: grid; place-items: center; border-radius: 2px; background: rgba(224, 33, 138, .09); }
+  .hud .gap:hover { background: rgba(224, 33, 138, .17); }
+  .hud .gap .pill { pointer-events: auto; cursor: ns-resize; }
+  .hud .gap .pill::before { content: "↕ "; }
+  .hud .gap .pill, .dragPreview .gapPill { padding: 2px 7px; border-radius: 9px; white-space: nowrap;
+    font: 600 10.5px/1.2 system-ui, sans-serif; color: #fff; background: #e0218a; box-shadow: 0 1px 3px rgba(0, 0, 0, .2); }
+  .dragPreview .gapBand { position: absolute; background: rgba(224, 33, 138, .13); border-top: 1px solid #e0218a; border-bottom: 1px solid #e0218a; }
+  .dragPreview .gapPill { position: absolute; transform: translate(-50%, -50%); pointer-events: none; }
+  .dragPreview .slice.still { transition: none; }
+  body.dragging-gap, body.dragging-gap * { cursor: ns-resize !important; }
+  body.dragging-gap .design span.words { pointer-events: none; }
+  .hud .corner { position: absolute; pointer-events: auto; cursor: nwse-resize; background: #fff; border: 2px solid var(--accent); border-radius: 3px; box-shadow: 0 1px 3px rgba(0, 0, 0, .2); }
+  .selBox { position: absolute; z-index: 2; pointer-events: none; border: 2px solid var(--accent); border-radius: 6px; box-shadow: 0 0 0 4px rgba(37, 99, 235, .14); }
+  .page.previewing { overflow: hidden; }
+  .dragPreview { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+  .dragPreview .cover { position: absolute; background: #fff; }
+  :root[data-pdfinvert] .dragPreview .cover { background: rgb(15, 43, 54); }
+  .dragPreview .slice { position: absolute; transition: transform .18s cubic-bezier(.2, .7, .3, 1); }
+  .dragPreview .slice canvas, .blockGhost canvas { display: block; width: 100%; height: 100%; }
+  .dragPreview .dropSlot { position: absolute; display: none; border: 2px dashed var(--accent); background: rgba(37, 99, 235, .07); border-radius: 6px; transition: top .18s cubic-bezier(.2, .7, .3, 1); }
+  .dragPreview .landed { animation: landed .25s ease-out; }
+  @keyframes landed { from { opacity: .3; transform: scale(1.03); } to { opacity: 1; transform: none; } }
+  .dragPreview .guide { position: absolute; display: none; background: #e0218a; }
+  .dragPreview .guide.v { top: 0; bottom: 0; width: 1px; }
+  .dragPreview .guide.h { left: 0; right: 0; height: 1px; }
+  .blockGhost { position: fixed; z-index: 30; pointer-events: none; border-radius: 4px; background: #fff; opacity: .94;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, .22), 0 0 0 1.5px var(--accent); transform: rotate(-.7deg); transform-origin: 30% 50%; transition: transform .12s ease; }
+  :root[data-pdfinvert] .blockGhost { background: rgb(15, 43, 54); }
+  .blockGhost.pin { transform: none; opacity: 1; box-shadow: 0 6px 20px rgba(0, 0, 0, .2), 0 0 0 2px var(--accent); }
+  .blockGhost .badge { position: absolute; top: -12px; right: -8px; display: none; padding: 4px 8px; border-radius: 10px; white-space: nowrap;
+    font: 600 11px/1 system-ui, sans-serif; color: #fff; background: var(--accent); box-shadow: 0 1px 4px rgba(0, 0, 0, .25); }
+  .blockGhost.pin .badge { display: block; }
+  body.dragging-block, body.dragging-block * { cursor: grabbing !important; }
+  body.dragging-block .design span.words { pointer-events: none; }
+  .dragGhost[data-size]::after { content: attr(data-size); position: absolute; right: 0; bottom: -24px; padding: 3px 7px; border-radius: 9px;
+    font: 600 11px/1.2 system-ui, sans-serif; color: #fff; background: var(--accent); white-space: nowrap; }
+  #pageBusy { position: sticky; bottom: 12px; z-index: 5; display: none; width: fit-content; margin: 8px auto 0; padding: 6px 14px; border-radius: 16px;
+    font-size: 12px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 2px 10px rgba(0, 0, 0, .15); }
+  body.pageBusy #pageBusy { display: block; }
   .dragGhost { position: fixed; z-index: 30; pointer-events: none; border: 1px dashed var(--accent); border-radius: 3px; background: rgba(37, 99, 235, .10); }
   .dragGhost.pin { border-style: solid; background: rgba(37, 99, 235, .22); }
   .dropLine { position: fixed; z-index: 30; pointer-events: none; height: 0; border-top: 3px solid var(--accent); border-radius: 2px; display: none; }
@@ -388,7 +435,7 @@
     <div id="editorFoot"><span id="dirty"></span><span class="spacer"></span><span class="keys">Ctrl+S compile · Ctrl+F find · Ctrl+Enter → PDF</span></div>
   </div>
   <div class="splitter" id="splitEditor" title="Drag to resize · double-click to reset"></div>
-  <div id="viewer"><div id="viewTag">The PDF you imported · press O or Original to go back</div><div id="blocked" hidden></div><div id="pages"></div><div id="empty" hidden></div></div>
+  <div id="viewer"><div id="viewTag">The PDF you imported · press O or Original to go back</div><div id="blocked" hidden></div><div id="pages"></div><div id="empty" hidden></div><div id="pageBusy">Updating the page…</div></div>
   <input type="file" id="importInput" accept="application/pdf,.pdf" hidden>
   <div class="splitter" id="splitAside" title="Drag to resize · double-click to reset"></div>
   <aside>
@@ -995,7 +1042,7 @@ async function loadPdf(preserveScroll = true) {
   const url = (viewOriginal ? "/api/raw?path=import/original.pdf&t=" : "/pdf?t=") + Date.now();
   try {
     pdfDoc = await pdfjsLib.getDocument({ url, isEvalSupported: false }).promise;   // no code from PDFs (CVE-2024-4367)
-    textCache.clear(); syncBoxes.clear();
+    textCache.clear(); syncBoxes.clear(); syncBody.clear();
   } catch (e) {
     pdfDoc = null; $("#pages").innerHTML = ""; views = []; updateEmpty(true); return;
   }
@@ -1478,18 +1525,32 @@ $("#textEdit textarea").addEventListener("keydown", e => {
 // ------------------------------------------------------------- edit page ----
 // Edit page (D): the compiled PDF becomes the editor, a bit like a design program. Click words on the page and
 // type: the change is made in the LaTeX and the PDF recompiles a moment after typing stops. Each block (paragraph,
-// heading, list, list item, figure) shows a handle on the left: drag it to move the block in the text, or hold
-// Shift (or Alt) as you drop to pin it at that spot on the page (the textpos package). Drag a picture's corner
-// to resize it, and drop a picture file on the page to add it there. Ctrl+Z undoes the last change made here.
+// heading, list, list item, table, picture) shows a handle on the left: drag it to move the block in the text, or
+// hold Shift (or Alt) as you drop to pin it at that spot on the page (the textpos package). Point between two
+// blocks to see the space between them, and drag it taller or shorter (that sets a \vspace there; double-click
+// takes it out). Drag a picture's corner to resize it, and drop a picture file on the page to add it there.
+// Ctrl+Z undoes the last change made here.
 const PIN_ENV = /^textblock\*?$/, FLOAT_ENV = /^(figure|table|sidewaysfigure|sidewaystable|wrapfigure|wraptable|algorithm|marginfigure)\*?$/;
 const LIST_ENV = /^(itemize|enumerate|description|compactitem|compactenum|inparaenum)$/;
+const MATH_ENV = /^(equation|align|gather|multline|eqnarray|displaymath|flalign|alignat)\*?$/;
 const HEAD_LINE = /^\s*\\(part|chapter|section|subsection|subsubsection|paragraph|subparagraph)\*?\s*[[{]/;
-const SOLO_LINE = /^\s*\\(maketitle|tableofcontents|listoffigures|listoftables|newpage|clearpage|cleardoublepage|pagebreak|includegraphics|vspace|vfill|bigskip|medskip|smallskip|input|include|printbibliography|bibliography|appendix|noindent\\includegraphics)\b/;
+const SOLO_LINE = /^\s*\\(maketitle|tableofcontents|listoffigures|listoftables|includegraphics|input|include|printbibliography|bibliography|appendix|noindent\\includegraphics)\b/;
+// Lines that only add space up or down: they're the gap between two blocks, not a block.
+const LEN_UNIT = "(?:pt|bp|mm|cm|in|pc|dd|cc|sp|em|ex)";
+const SPACE_TOKEN = new RegExp(String.raw`\\(?:(?:v|add)space\*?\s*\{[^{}]*\}|vskip\s*-?[\d.]+\s*${LEN_UNIT}(?:\s*(?:plus|minus)\s*-?[\d.]*\s*(?:fil+|${LEN_UNIT}))*|(?:big|med|small)skip(?![A-Za-z])|vfill?(?![A-Za-z])|par(?![A-Za-z])|noindent(?![A-Za-z]))\s*`, "g");
+const spaceOnly = t => /\\((v|add)space|vskip|(big|med|small)skip|vfil)/.test(t) && !t.replace(SPACE_TOKEN, "").trim();
+// Lines that end the text before them and start nothing (a page break, a lone \par).
+const BREAK_LINE = /^\s*(\\(newpage|clearpage|cleardoublepage|pagebreak|nopagebreak|par)(?![A-Za-z])(\[[^\]]*\])?\s*)+$/;
+// Lines that print nothing but set something up for the block they're next to (\noindent, \thispagestyle, \label).
+const SET_LINE = /^\s*(\\(noindent|indent|thispagestyle|pagestyle|phantomsection|addcontentsline|label|FloatBarrier|pagenumbering|setcounter|addtocounter)(?![A-Za-z])\*?\s*(\[[^\]]*\]\s*|\{[^{}]*\}\s*)*)+$/;
+const LABEL_LINE = /^\s*\\label\{[^{}]*\}\s*$/;
 let pageEdit = null;          // words being typed on the page: {v, span, file, line, committed, timer}
 let pageUndo = [];            // each change made on the page: [{path, size}] (size: the file's undo count after it)
 const pageTouched = new Set();// files changed on the page and not saved yet
 let pageCompiling = false, pageRecompile = false, pageRenderHeld = false;
+let pageSinceGood = 0;        // changes made on the page since the last compile that worked
 const syncBoxes = new Map();  // page -> SyncTeX boxes [[file, line, x, y, w, h]] of the PDF shown
+const syncBody = new Map();   // page -> where the text runs on it [[x0, y0, x1, y1]] (not its header or footer)
 
 // --- what the LaTeX prints -------------------------------------------------------------------------------
 // The page's text and the LaTeX are compared as plain characters: typographic quotes, ligatures and
@@ -1650,15 +1711,32 @@ const texEscape = s => s.replace(/[\\{}$&#%_^~]/g, ch => ({ "\\": "\\textbacksla
   "~": "\\textasciitilde{}" })[ch] || "\\" + ch);
 
 // --- blocks ----------------------------------------------------------------------------------------------
-// The document body as blocks a person would move: paragraphs, headings, environments (a figure, a list),
-// lines that stand alone (\maketitle, \includegraphics), and the items of a list.
+// The document body as the blocks a person sees and moves: each paragraph, heading, list (and its items), table,
+// picture or other environment. Lines that only add space between blocks aren't blocks: they're the gap. Lines
+// that print nothing (\noindent, \thispagestyle, a heading's \label) go with the block they're next to.
 function blocksOf(path) {
   const d = docs.get(path);
   if (!d) return [];
   const doc = d.doc, gen = doc.changeGeneration();
   if (d.blocks?.gen === gen) return d.blocks.list;
   const n = doc.lineCount(), code = i => doc.getLine(i).replace(/(^|[^\\])%.*/, "$1");
-  const braces = s => (s.replace(/\\./g, "").match(/\{/g) || []).length - (s.replace(/\\./g, "").match(/\}/g) || []).length;
+  // A block can't end inside a { } group or an environment: it runs on to where they close. One that closes
+  // something opened before it, or never closes, is tied to the LaTeX around it and can't be moved.
+  const balance = (b, stop) => {
+    let db = 0, de = 0;
+    for (let j = b.from; ; j++) {
+      const o = opensIn(code(j));
+      db += o.b; de += o.e;
+      if (db < 0 || de < 0) { b.fixed = true; return b; }
+      if (j >= b.to && !db && !de) { b.to = j; return b; }
+      if (j + 1 >= stop) { b.to = j; b.fixed = true; return b; }
+    }
+  };
+  const gapLine = t => !t.trim() || /^\s*\\end\{/.test(t) || BREAK_LINE.test(t) || spaceOnly(t);
+  const startsBlock = t => /^\s*\\begin\{/.test(t) || HEAD_LINE.test(t) || SOLO_LINE.test(t);
+  // A paragraph ends with \par (outside any { }), and a {...\par} line (a centred title, say) is one on its own.
+  const endsPar = t => /\\par\s*\}*\s*$/.test(t);
+  const ownPar = t => /^\s*\{/.test(t) && /\\par(?![A-Za-z])/.test(t) && balancedLines([t]);
   let start = 0, end = n;
   for (let k = 0; k < n; k++) if (/^\s*\\begin\{document\}/.test(code(k))) { start = k + 1; break; }
   for (let k = n - 1; k >= start; k--) if (/^\s*\\end\{document\}/.test(code(k))) { end = k; break; }
@@ -1668,18 +1746,21 @@ function blocksOf(path) {
     for (let k = i; k < stop; k++) {
       const t = code(k);
       if (depth === 0 && /^\s*\\item\b/.test(t)) { cur = { file: path, from: k, to: k, kind: "item", parent }; out.push(cur); }
-      else if (cur && t.trim()) cur.to = k;
+      else if (cur && t.trim() && !(depth === 0 && spaceOnly(t))) cur.to = k;      // space after an item is the gap
       for (const x of t.matchAll(/\\(begin|end)\{[^}]*\}/g)) depth += x[1] === "begin" ? 1 : -1;
     }
-    return out;
+    // Items only move if each one is whole on its own.
+    return out.every(it => balancedLines(Array.from({ length: it.to - it.from + 1 }, (_, k) => doc.getLine(it.from + k)))) ? out : [];
   };
   // A pinned block's insides are blocks too (its parts can't move out of it, but a list's items can be reordered).
   const scan = (i, stop, parent) => {
     const out = [];
     while (i < stop) {
-      const t = code(i);
-      if (!t.trim() || /^\s*\\end\{/.test(t)) { i++; continue; }
-      const m = t.match(/^\s*\\begin\{([^}]+)\}/);
+      if (gapLine(code(i))) { i++; continue; }
+      const lead = i;
+      while (i < stop && SET_LINE.test(code(i))) i++;
+      if (i >= stop || gapLine(code(i))) continue;         // set-up lines with no block after them stay put
+      const t = code(i), m = t.match(/^\s*\\begin\{([^}]+)\}/);
       let b;
       if (m) {
         const env = m[1], re = new RegExp(`\\\\(begin|end)\\{${env.replace(/[*]/g, "\\*")}\\}`, "g");
@@ -1688,18 +1769,29 @@ function blocksOf(path) {
         b = { file: path, from: i, to: Math.min(j, stop - 1), kind: "env", env, parent };
         const p = t.match(/\\begin\{textblock\*?\}\{([^}]*)\}\s*\(([^,)]*),([^)]*)\)/);
         if (PIN_ENV.test(env) && p) b.pin = { w: p[1].trim(), x: p[2].trim(), y: p[3].trim(), star: t.includes("textblock*") };
-      } else if (HEAD_LINE.test(t) || SOLO_LINE.test(t)) {
-        let j = i, depth = 0;
-        for (; j < stop; j++) { depth += braces(code(j)); if (depth <= 0) break; }
-        b = { file: path, from: i, to: Math.min(j, stop - 1), kind: HEAD_LINE.test(t) ? "head" : "solo", parent };
+      } else if (HEAD_LINE.test(t)) {
+        b = { file: path, from: i, to: i, kind: "head", parent };
+      } else if (SOLO_LINE.test(t)) {
+        b = { file: path, from: i, to: i, kind: "solo", parent };
       } else {
-        let j = i;
-        while (j + 1 < stop && code(j + 1).trim() && !/^\s*\\(begin|end)\{/.test(code(j + 1)) && !HEAD_LINE.test(code(j + 1)) && !SOLO_LINE.test(code(j + 1))) j++;
+        let j = i, depth = 0;
+        for (; ; j++) {
+          depth += opensIn(code(j)).b;
+          if (depth <= 0 && (endsPar(code(j)) || ownPar(code(j)))) break;
+          const next = j + 1 < stop ? code(j + 1) : null;
+          if (next === null || gapLine(next) || startsBlock(next) || (depth <= 0 && ownPar(next))) break;
+        }
         b = { file: path, from: i, to: j, kind: "par", parent };
       }
+      const inner = b.from;
+      b.from = lead;
+      balance(b, stop);
+      if (b.kind === "head" && !b.fixed) while (b.to + 1 < stop && LABEL_LINE.test(code(b.to + 1))) b.to++;
       all.push(b); out.push(b);
-      if (b.pin) b.children = scan(b.from + 1, b.to, b);
-      else if (b.kind === "env" && LIST_ENV.test(b.env)) { b.children = items(b.from + 1, b.to, b); all.push(...b.children); }
+      if (!b.fixed) {
+        if (b.pin) b.children = scan(inner + 1, b.to, b);
+        else if (b.kind === "env" && LIST_ENV.test(b.env)) { b.children = items(inner + 1, b.to, b); all.push(...b.children); }
+      }
       i = b.to + 1;
     }
     return out;
@@ -1708,6 +1800,44 @@ function blocksOf(path) {
   d.blocks = { gen, list: all };
   return all;
 }
+// What a block is, in words (shown above it on the page).
+function kindName(b) {
+  const doc = docs.get(b.file)?.doc, src = doc ? doc.getRange({ line: b.from, ch: 0 }, { line: b.to + 1, ch: 0 }) : "";
+  if (b.kind === "item") return "List item";
+  if (b.pin) return "Pinned block";
+  if (b.kind === "head") return "Heading";
+  if (b.env && LIST_ENV.test(b.env)) return "List";
+  if (b.env && MATH_ENV.test(b.env)) return "Equation";
+  if (/\\begin\{(tabular|tabularx|tabulary|tabular\*|longtable|tabu|array)\}/.test(src)) return "Table";
+  if (/\\includegraphics/.test(src)) return b.env && /^figure/.test(b.env) ? "Figure" : "Picture";
+  if (b.env && FLOAT_ENV.test(b.env)) return /table/.test(b.env) ? "Table" : "Figure";
+  if (/\\maketitle/.test(src)) return "Title";
+  if (/\\(tableofcontents|listoffigures|listoftables)/.test(src)) return "Contents";
+  if (b.kind === "par") {
+    const prints = t => /[\p{L}\p{N}\uFFFF]/u.test(printedText(t).text);
+    if (prints(src.replace(/\\rule\s*(\[[^\]]*\])?\s*\{[^{}]*\}\s*\{[^{}]*\}/g, ""))) return "Paragraph";
+    if (/\\rule\b/.test(src)) return "Line";
+  }
+  return "Block";
+}
+
+// How many { and \begin a line of LaTeX (without its comment) leaves open; negative when it closes more.
+function opensIn(t) {
+  const plainBraces = t.replace(/\\./g, "");
+  return { b: (plainBraces.match(/\{/g) || []).length - (plainBraces.match(/\}/g) || []).length,
+    e: (t.match(/\\begin\s*\{/g) || []).length - (t.match(/\\end\s*\{/g) || []).length };
+}
+// Whether lines of LaTeX close every { and environment they open, and nothing else.
+function balancedLines(lines) {
+  let db = 0, de = 0;
+  for (const l of lines) {
+    const o = opensIn(l.replace(/(^|[^\\])%.*/, "$1"));
+    db += o.b; de += o.e;
+    if (db < 0 || de < 0) return false;
+  }
+  return !db && !de;
+}
+const TIED = "This block is tied to the LaTeX around it (a { or \\begin opened in one place and closed in another), so it can't be moved on the page. Move it in the editor.";
 
 // Where a block is on one page, from the SyncTeX boxes of its lines (and of the blank line that ends a paragraph).
 function blockRect(b, boxes) {
@@ -1763,7 +1893,7 @@ async function buildLayer(v) {
   tl.style.setProperty("--scale-factor", v.scale);
   layer.append(tl, hud);
   v.wrap.append(layer);
-  Object.assign(v, { layer, hud, blocks: [], pictures: [] });
+  Object.assign(v, { layer, hud, blocks: [], pictures: [], gaps: [], body: [] });
   try {
     const vp = v.page.getViewport({ scale: v.scale }), tc = await v.page.getTextContent(), divs = [];
     await pdfjsLib.renderTextLayer({ textContentSource: tc, container: tl, viewport: vp, textDivs: divs }).promise;
@@ -1777,16 +1907,22 @@ async function buildLayer(v) {
   } catch (e) { console.warn("text layer", e); }
   try {
     if (!syncBoxes.has(v.num)) {
-      // A printed line's box can be tagged with the next source line too (the one that ended its paragraph,
-      // such as the next \item): it belongs to the first line that has it.
-      const all = (await api("/api/sync/boxes?page=" + v.num)).boxes, first = new Map();
-      for (const [f, ln, ...r] of all) { const k = f + "|" + r.join(); if (!first.has(k) || first.get(k) > ln) first.set(k, ln); }
-      syncBoxes.set(v.num, all.filter(([f, ln, ...r]) => first.get(f + "|" + r.join()) === ln));
+      const j = await api("/api/sync/boxes?page=" + v.num);
+      syncBoxes.set(v.num, j.boxes); syncBody.set(v.num, (j.body || []).map(([x, y, w, h]) => [x, y, x + w, y + h]));
     }
     const boxes = syncBoxes.get(v.num);
+    v.body = syncBody.get(v.num) || [];
     for (const f of new Set(boxes.map(b => b[0]))) if (isText(f)) await loadDoc(f).catch(() => {});
     for (const f of new Set(boxes.map(b => b[0])))
       for (const b of blocksOf(f)) { const r = blockRect(b, boxes); if (r) v.blocks.push({ b, r }); }
+    // Something its LaTeX puts at a fixed spot (a logo in the corner, say) is outside the text and doesn't move with it.
+    const inText = r => !v.body.length || v.body.some(B => (r[0] + r[2]) / 2 >= B[0] - 2 && (r[0] + r[2]) / 2 <= B[2] + 2 && (r[1] + r[3]) / 2 >= B[1] - 2 && (r[1] + r[3]) / 2 <= B[3] + 2);
+    for (const x of v.blocks) {
+      let pinned = false;
+      for (let p = x.b; p; p = p.parent) if (p.pin) pinned = true;
+      if (!pinned && !inText(x.r)) x.placed = true;
+    }
+    v.gaps = pageGaps(v);
     const lines = boxes.filter(([f, ln]) => /\\includegraphics\b/.test(docs.get(f)?.doc.getLine(ln - 1) || ""));
     for (const r of await pagePictures(v.page)) {
       let best = null, score = 0.3;
@@ -1799,6 +1935,7 @@ async function buildLayer(v) {
     }
   } catch (e) { if (e.status !== 404) console.warn("page blocks", e); }
   if (pageEdit?.reopen?.page === v.num) reopenPageEdit(v);
+  if (selectedBlock) drawSelection();
 }
 // The kind of type a span is set in, from its PDF font's name, so typed words look like the page's.
 function faceOf(page, fontName) {
@@ -1838,6 +1975,7 @@ function watchDesign() {
 }
 function dropDesign() {
   designWatch?.disconnect(); designWatch = null;
+  selectedBlock = null; clearPreviews();
   for (const v of views) { v.layer?.remove(); v.layer = null; v.ready = null; }
   if (pageEdit) finishPageEdit(true);       // keep what was typed
 }
@@ -1849,44 +1987,6 @@ const BP_PER = { bp: 1, pt: 72 / 72.27, mm: 72 / 25.4, cm: 72 / 2.54, in: 72, pc
 const toBp = len => { const m = /^\s*(-?[\d.]+)\s*([a-z]{2})\s*$/.exec(len || ""); return m && BP_PER[m[2]] ? parseFloat(m[1]) * BP_PER[m[2]] : NaN; };
 const within = (b, a) => { for (let p = b; p; p = p.parent) if (p === a) return true; return false; };
 
-// Hovering shows the block under the pointer, with handles to move it (and its list), or resize a picture.
-function showHud(v, p) {
-  if (!v.layer || dragging) return;
-  const margin = 46 / v.scale;
-  const hits = v.blocks.filter(({ r }) => p[0] >= r[0] - margin && p[0] <= r[2] + 4 && p[1] >= r[1] - 3 && p[1] <= r[3] + 3)
-    .sort((x, y) => (x.r[2] - x.r[0]) * (x.r[3] - x.r[1]) - (y.r[2] - y.r[0]) * (y.r[3] - y.r[1]));
-  const hit = hits[0], pic = v.pictures.find(({ r }) => p[0] >= r[0] - 4 && p[0] <= r[2] + 8 && p[1] >= r[1] - 4 && p[1] <= r[3] + 8);
-  const key = (hit ? `${hit.b.file}:${hit.b.from}` : "") + "|" + (pic ? pic.r.join() : "");
-  if (v.hud.dataset.key === key) return;
-  v.hud.dataset.key = key;
-  v.hud.innerHTML = "";
-  const box = (cls, r, title) => {
-    const el = document.createElement("div");
-    el.className = cls; if (title) el.title = title;
-    Object.assign(el.style, { left: r[0] * v.scale + "px", top: r[1] * v.scale + "px", width: (r[2] - r[0]) * v.scale + "px", height: (r[3] - r[1]) * v.scale + "px" });
-    v.hud.append(el);
-    return el;
-  };
-  if (hit) {
-    // A list item can be moved, and so can the outermost block it's in; anything else moves its outermost block.
-    let top = hit.b;
-    while (top.parent) top = top.parent;
-    const outer = v.blocks.find(x => x.b === top) || hit, chain = hit.b.kind === "item" && outer !== hit ? [hit, outer] : [outer];
-    box("outline" + (chain[0].b.pin ? " pinned" : ""), [chain[0].r[0] - 2, chain[0].r[1] - 2, chain[0].r[2] + 2, chain[0].r[3] + 2]);
-    chain.forEach((h, k) => {
-      const what = h.b.pin ? "this pinned block" : h.b.kind === "item" ? "this item" : h.b.children ? "the list" : h.b.kind === "head" ? "this heading" : "this block";
-      const g = box("grip", [h.r[0] - (20 + k * 16) / v.scale, h.r[1], h.r[0] - (6 + k * 16) / v.scale, h.r[1] + 18 / v.scale],
-        h.b.pin ? `Drag to move ${what} on the page` : `Drag to move ${what} in the text. Hold Shift as you drop to pin it at that spot.`);
-      g.addEventListener("pointerdown", e => startMove(e, v, h));
-    });
-  }
-  if (pic) {
-    box("outline picture", pic.r);
-    const c = box("corner", [pic.r[2] - 5 / v.scale, pic.r[3] - 5 / v.scale, pic.r[2] + 5 / v.scale, pic.r[3] + 5 / v.scale], "Drag to resize the picture");
-    c.addEventListener("pointerdown", e => startResize(e, v, pic));
-  }
-}
-
 // Changes on the page need the PDF to match the LaTeX, and no AI edit going on.
 function pageReady() {
   if (busy && !pageCompiling) { note("Wait until the current job has finished.", "error"); return false; }
@@ -1897,14 +1997,34 @@ function pageReady() {
 function pageChanged(paths) {
   pageUndo.push(paths.map(path => ({ path, size: docs.get(path).doc.historySize().undo })));
   if (pageUndo.length > 100) pageUndo.shift();
+  pageSinceGood++;
   paths.forEach(p => pageTouched.add(p));
   pageRecompileSoon();
 }
 async function pageRecompileSoon() {
+  document.body.classList.add("pageBusy");
   if (busy) { pageRecompile = true; return; }
   pageRecompile = false; pageCompiling = true;
   try { pageTouched.clear(); await saveAndCompile(); } finally { pageCompiling = false; }
-  if (pageRecompile) pageRecompileSoon();
+  if (pageRecompile) return pageRecompileSoon();
+  document.body.classList.remove("pageBusy");
+  if (status.compile?.ok) pageSinceGood = 0;
+  else if (status.compile?.ok === false && pageSinceGood && !status.compile.blocked) {
+    // Changes made here shouldn't break the document; if they did, they're put back.
+    let undone = 0;
+    while (pageSinceGood > 0 && pageUndo.length) {
+      const last = pageUndo[pageUndo.length - 1];
+      if (last.some(({ path, size }) => docs.get(path)?.doc.historySize().undo !== size)) break;
+      pageUndo.pop(); pageSinceGood--; undone++;
+      for (const { path } of last) { docs.get(path).doc.undo(); pageTouched.add(path); }
+    }
+    pageSinceGood = 0;
+    if (undone) {
+      note(`That change stopped the document compiling (the error is above), so it was put back.`, "error");
+      if (pageEdit) finishPageEdit(false);
+      pageRecompileSoon();
+    }
+  }
 }
 function undoPage() {
   const last = pageUndo[pageUndo.length - 1];
@@ -1956,8 +2076,439 @@ async function needPackages(changed, pkgs) {
   return changed;
 }
 
+// Hovering shows the block under the pointer (or beside it, in the margin) with a handle to move it, and a
+// picture's corner to resize it. A list item has its own handle, next to its list's.
+const GRIP_SVG = '<svg viewBox="0 0 10 16" aria-hidden="true"><g fill="currentColor"><circle cx="2.5" cy="3" r="1.5"/><circle cx="7.5" cy="3" r="1.5"/><circle cx="2.5" cy="8" r="1.5"/><circle cx="7.5" cy="8" r="1.5"/><circle cx="2.5" cy="13" r="1.5"/><circle cx="7.5" cy="13" r="1.5"/></g></svg>';
+const area = ({ r }) => (r[2] - r[0]) * (r[3] - r[1]);
+function blockAt(v, p) {
+  const inside = v.blocks.filter(({ r }) => p[0] >= r[0] - 3 && p[0] <= r[2] + 3 && p[1] >= r[1] - 3 && p[1] <= r[3] + 3);
+  if (inside.length) return inside.sort((a, b) => area(a) - area(b))[0];
+  return v.blocks.filter(({ b, r }) => !b.pin && p[0] < r[0] && p[1] >= r[1] - 3 && p[1] <= r[3] + 3).sort((a, b) => area(a) - area(b))[0] || null;
+}
+function showHud(v, p, onWords) {
+  if (!v.layer || dragging) return;
+  const gap = onWords ? null : gapAt(v, p), hit = gap ? null : blockAt(v, p);     // words are the block's, space the gap's
+  const pic = v.pictures.find(({ r }) => p[0] >= r[0] - 4 && p[0] <= r[2] + 8 && p[1] >= r[1] - 4 && p[1] <= r[3] + 8);
+  const key = (gap ? `gap:${gap.A.b.from}:${gap.B.b.from}` : hit ? `${hit.b.file}:${hit.b.from}` : "") + "|" + (pic ? pic.r.join() : "");
+  if (v.hud.dataset.key === key) return;
+  v.hud.dataset.key = key;
+  v.hud.innerHTML = "";
+  const s = v.scale, el = (cls, left, top, w, h, title) => {
+    const d = document.createElement("div");
+    d.className = cls; if (title) d.title = title;
+    Object.assign(d.style, { left: left + "px", top: top + "px", width: w + "px", height: h + "px" });
+    v.hud.append(d);
+    return d;
+  };
+  const box = (cls, r) => el(cls, r[0] * s - 5, r[1] * s - 4, (r[2] - r[0]) * s + 10, (r[3] - r[1]) * s + 8);
+  if (gap) {
+    const { A, B, r } = gap, h = Math.max((r[3] - r[1]) * s, 4);
+    box("outline faint", A.r); box("outline faint", B.r);
+    const g = el("gap", r[0] * s, (r[1] + r[3]) / 2 * s - h / 2, (r[2] - r[0]) * s, h, gapTitle(gap));
+    g.innerHTML = `<span class="pill">${ptText(r[3] - r[1])} pt</span>`;
+    g.addEventListener("pointerdown", e => pressGap(e, v, gap));
+    g.addEventListener("dblclick", e => { e.preventDefault(); resetGap(gap); });
+  }
+  if (hit) {
+    let top = hit.b;
+    while (top.parent) top = top.parent;
+    const outer = v.blocks.find(x => x.b === top) || hit, chain = hit.b.kind === "item" && outer !== hit ? [hit, outer] : [outer], o = chain[0];
+    const stuck = h => h.b.fixed || h.placed;
+    box("outline" + (o.b.pin ? " pinned" : "") + (stuck(o) ? " fixed" : ""), o.r);
+    const tag = el("tag" + (stuck(o) ? " fixed" : ""), o.r[0] * s - 5, o.r[1] * s - 4, 0, 0);
+    tag.style.width = tag.style.height = "";
+    const kind = kindName(o.b), pic = kind === "Block" && v.pictures.some(q => Math.max(0, Math.min(q.r[2], o.r[2]) - Math.max(q.r[0], o.r[0])) * Math.max(0, Math.min(q.r[3], o.r[3]) - Math.max(q.r[1], o.r[1])) > area(o) / 2);
+    tag.textContent = (pic ? "Picture" : kind) + (o.placed ? " · placed by its LaTeX" : o.b.fixed ? " · tied to the LaTeX around it" : "");
+    chain.forEach((h, k) => {
+      const what = "this " + kindName(h.b).toLowerCase();
+      const g = el("grip" + (stuck(h) ? " fixed" : ""), h.r[0] * s - 32 - k * 26, h.r[1] * s - 4, 22, 26,
+        h.placed ? PLACED : h.b.fixed ? TIED : h.b.pin ? "Drag to move this pinned block on the page. Click to select it." :
+          `Drag to move ${what}; hold Shift as you drop to pin it at that spot. Or click to select it, then press ↑ or ↓.`);
+      g.innerHTML = GRIP_SVG;
+      g.addEventListener("pointerdown", e => {
+        e.preventDefault(); e.stopPropagation();
+        if (stuck(h)) return note(h.placed ? PLACED : TIED, "error");
+        pressBlock(e, v, h);
+      });
+    });
+  }
+  if (pic) {
+    el("outline picture", pic.r[0] * s - 1, pic.r[1] * s - 1, (pic.r[2] - pic.r[0]) * s + 2, (pic.r[3] - pic.r[1]) * s + 2);
+    el("corner", pic.r[2] * s - 7, pic.r[3] * s - 7, 14, 14, "Drag to resize the picture").addEventListener("pointerdown", e => startResize(e, v, pic));
+  }
+}
+const PLACED = "This is put at a fixed spot on the page by its LaTeX (it doesn't follow the text), so it can't be dragged here. Change it in the editor.";
+
+// --- spacing ---------------------------------------------------------------------------------------------
+// The space between two blocks that are next to each other in the LaTeX and one above the other on the page
+// (with nothing else between them). Dragging it sets a \vspace between them: the one already there if there is
+// one (in its own unit), else a new line in points. LaTeX's \vspace adds to the space a heading or list puts
+// around itself, so the change on the page is the change dragged.
+function pageGaps(v) {
+  const out = [], groups = new Map();
+  for (const x of v.blocks) {
+    if (x.placed || (x.b.env && FLOAT_ENV.test(x.b.env))) continue;
+    const k = x.b.parent || x.b.file;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(x);
+  }
+  for (const list of groups.values()) {
+    list.sort((p, q) => p.b.from - q.b.from);
+    for (let k = 1; k < list.length; k++) {
+      const A = list[k - 1], B = list[k];
+      if (B.r[1] < A.r[3] - 1) continue;
+      const r = [Math.min(A.r[0], B.r[0]), A.r[3], Math.max(A.r[2], B.r[2]), Math.max(A.r[3], B.r[1])];
+      const clear = v.blocks.every(x => x === A || x === B || within(A.b, x.b) || within(B.b, x.b) || within(x.b, A.b) || within(x.b, B.b)
+        || x.placed || x.r[2] <= r[0] || x.r[0] >= r[2] || x.r[3] <= r[1] + 0.5 || x.r[1] >= r[3] - 0.5);
+      if (clear) out.push({ A, B, r });
+    }
+  }
+  return out;
+}
+function gapAt(v, p) {
+  const least = 2 / v.scale;           // blocks that touch still have a gap to point at, just
+  return (v.gaps || []).find(({ r }) => p[0] >= r[0] && p[0] <= r[2] && Math.abs(p[1] - (r[1] + r[3]) / 2) <= Math.max((r[3] - r[1]) / 2, least)) || null;
+}
+const PT = 72 / 72.27;                 // a TeX point in PDF points
+const ptText = bp => { const n = bp / PT; return Math.abs(n) < 3 ? fmt(n) : String(Math.round(n)); };
+function emBp() {                      // 1em of the document's main type, from \documentclass[11pt]
+  const doc = docs.get(mainFile)?.doc;
+  const m = doc && /\\documentclass\s*\[([^\]]*)\]/.exec(doc.getRange({ line: 0, ch: 0 }, { line: Math.min(doc.lineCount(), 80), ch: 0 }));
+  const size = m && /(\d+(?:\.\d+)?)pt/.exec(m[1]);
+  return (size ? parseFloat(size[1]) : 10) * PT;
+}
+const unitBp = u => u === "em" ? emBp() : u === "ex" ? 0.43 * emBp() : u === "sp" ? PT / 65536 : BP_PER[u];
+function lengthBp(t) {
+  const m = /^\s*(-?[\d.]*)\s*(pt|bp|mm|cm|in|pc|dd|cc|sp|em|ex)\s*$/.exec(t);
+  if (!m) return null;
+  const n = m[1] === "" ? 1 : m[1] === "-" ? -1 : parseFloat(m[1]);
+  return isNaN(n) ? null : { bp: n * unitBp(m[2]), unit: m[2] === "sp" ? "pt" : m[2] };
+}
+const lengthText = (bp, unit) => `${parseFloat((bp / unitBp(unit)).toFixed(/^(cm|in|em|ex)$/.test(unit) ? 2 : 1))}${unit}`;
+// The space commands on the lines between two blocks: [{line, index, text, bp (null: not a plain length), unit, fill}].
+function gapSpacers({ A, B }) {
+  const doc = docs.get(A.b.file).doc, out = [];
+  for (let k = A.b.to + 1; k < B.b.from; k++) {
+    const t = doc.getLine(k).replace(/(^|[^\\])%.*/, "$1");
+    if (!spaceOnly(t)) continue;
+    for (const m of t.matchAll(SPACE_TOKEN)) {
+      const tok = m[0].trim(), it = { line: k, index: m.index, text: tok, bp: null };
+      let x;
+      if ((x = /^\\((?:v|add)space)(\*?)\s*\{([^{}]*)\}$/.exec(tok))) {
+        const len = lengthBp(x[3]);
+        Object.assign(it, { cmd: x[1], star: x[2], fill: /fil|\\fill|\\stretch/.test(x[3]) }, len || {});
+      } else if ((x = /^\\vskip\s*(-?[\d.]+\s*[a-z]{2})(.*)$/.exec(tok))) {
+        Object.assign(it, { cmd: "vspace", star: "", fill: /fil/.test(x[2]) }, lengthBp(x[1]) || {});
+      } else if ((x = /^\\(big|med|small)skip$/.exec(tok))) {
+        Object.assign(it, { cmd: "vspace", star: "", bp: { big: 12, med: 6, small: 3 }[x[1]] * PT, unit: "pt" });
+      } else if (/^\\vfil/.test(tok)) it.fill = true;
+      else continue;                                        // \par, \noindent: not space
+      out.push(it);
+    }
+  }
+  return out;
+}
+const FILL_GAP = "This gap stretches to fill the page (\\vfill), so it can't be dragged. Change it in the editor.";
+function gapTitle(gap) {
+  const sp = gapSpacers(gap), gapPt = ptText(gap.r[3] - gap.r[1]);
+  if (sp.some(x => x.fill)) return `${gapPt} pt here, stretched by ${sp.map(x => x.text).join(" ")}. Double-click to take that out.`;
+  return `${gapPt} pt between these two blocks` + (sp.length ? `, with ${sp.map(x => x.text).join(" ")} in the LaTeX` : "")
+    + ". Drag up or down to change it" + (sp.length ? "; double-click to take the added space out." : ".");
+}
+// Change the gap by `delta` PDF points; with delta null, take out the space added there.
+function setGap(gap, delta) {
+  const file = gap.A.b.file;
+  if (!fresh(gap.A.b) || !fresh(gap.B.b)) { notFresh(); return false; }
+  const sp = gapSpacers(gap), lines = docs.get(file).doc.getValue().split("\n");
+  if (delta !== null && sp.some(x => x.fill)) { note(FILL_GAP, "error"); return false; }
+  const known = delta === null ? sp : sp.filter(x => x.bp !== null);
+  if (delta === null && !known.length) { note("There's no space added here: this is LaTeX's own spacing. Drag the gap to change it.", "info"); return false; }
+  if (known.length) {
+    // The first plain length takes the whole new amount (in its unit), the others go.
+    const total = delta === null ? 0 : known.reduce((n, x) => n + x.bp, 0) + delta, first = known[0];
+    const text = Math.abs(total) < 0.2 * PT ? "" : `\\${first.cmd}${first.star}{${lengthText(total, first.unit)}}`;
+    for (const x of [...known].sort((p, q) => q.line - p.line || q.index - p.index)) {
+      const at = lines[x.line].indexOf(x.text, x.index);
+      if (at >= 0) lines[x.line] = lines[x.line].slice(0, at) + (x === first ? text : "") + lines[x.line].slice(at + x.text.length);
+    }
+    for (const k of [...new Set(known.map(x => x.line))].sort((p, q) => q - p))
+      if (!lines[k].replace(/\\par(?![A-Za-z])/g, "").trim()) lines.splice(k, 1);
+  } else {
+    if (Math.abs(delta) < 0.2 * PT) return false;
+    lines.splice(gap.B.b.from, 0, `\\vspace{${lengthText(delta, "pt")}}`);
+  }
+  if (!setLines(file, lines)) return false;
+  pageChanged([file]);
+  return true;
+}
+function resetGap(gap) {
+  if (pageEdit) finishPageEdit(true);
+  if (pageReady()) setGap(gap, null);
+}
+// Pressing a gap: moving the pointer up or down drags it (a click alone does nothing; a double-click resets it).
+function pressGap(e, v, gap) {
+  if (e.button !== 0) return;
+  e.preventDefault(); e.stopPropagation();
+  if (pageEdit) finishPageEdit(true);
+  const y0 = e.clientY;
+  const off = () => { removeEventListener("pointermove", onMove); removeEventListener("pointerup", off); };
+  const onMove = ev => {
+    if (Math.abs(ev.clientY - y0) < 3) return;
+    off();
+    if (!pageReady()) return;
+    if (!fresh(gap.A.b) || !fresh(gap.B.b)) return notFresh();
+    if (gapSpacers(gap).some(x => x.fill)) return note(FILL_GAP, "error");
+    dragGap(v, gap, e, ev);
+  };
+  addEventListener("pointermove", onMove); addEventListener("pointerup", off);
+}
+// Everything below the gap moves with the pointer, in whole points, and the gap shows its new size.
+function dragGap(v, gap, down, first) {
+  selectBlock(null);
+  v.hud.innerHTML = ""; v.hud.dataset.key = "";
+  const token = ++previewToken;
+  clearPreviews();
+  const s = v.scale, { width, height } = pageSize(v), { A, r } = gap, was = r[3] - r[1], p0 = toPdf(v, down);
+  const bottom = Math.min(height, Math.max(...v.body.map(B => B[3]), ...v.blocks.filter(x => !x.placed).map(x => x.r[3])));
+  const root = document.createElement("div"), cover = document.createElement("div"), band = document.createElement("div"), pill = document.createElement("span");
+  root.className = "dragPreview"; cover.className = "cover"; band.className = "gapBand"; pill.className = "gapPill";
+  const cut = A.r[3] + 1.5, snap = pageSnapshot(v, [1.5, cut, width - 1.5, bottom], "slice still");
+  Object.assign(cover.style, { left: "0px", top: A.r[3] * s + "px", width: width * s + "px", height: (bottom + 1.5 - A.r[3]) * s + "px" });
+  root.append(cover, snap.el, band, pill);
+  v.wrap.append(root); v.wrap.classList.add("previewing");
+  v.preview = { root };
+  document.body.classList.add("dragging-gap");
+  let change = 0;                       // in TeX points
+  follow(first, ev => {
+    change = Math.max(Math.round((toPdf(v, ev)[1] - p0[1]) / PT), -Math.floor(was / PT));
+    const now = was + change * PT;
+    snap.el.style.transform = `translateY(${change * PT * s}px)`;
+    Object.assign(band.style, { left: r[0] * s + "px", top: A.r[3] * s + "px", width: (r[2] - r[0]) * s + "px", height: Math.max(0, now) * s + "px" });
+    Object.assign(pill.style, { left: (r[0] + r[2]) / 2 * s + "px", top: (A.r[3] + Math.max(0, now) / 2) * s + "px" });
+    pill.textContent = `${ptText(now)} pt` + (change ? ` (${change > 0 ? "+" : "−"}${Math.abs(change)})` : "");
+  }, ev => {
+    document.body.classList.remove("dragging-gap");
+    if (!ev || !change) return clearPreviews();
+    setTimeout(() => { if (previewToken === token) clearPreviews(); }, 30000);
+    if (!setGap(gap, change * PT)) clearPreviews();
+  });
+}
+
+// A block chosen by clicking its handle: ↑ and ↓ move it past its neighbours, Esc lets it go.
+let selectedBlock = null;
+function selectBlock(b) {
+  selectedBlock = b ? { file: b.file, from: b.from, text: docs.get(b.file).doc.getLine(b.from) } : null;
+  drawSelection();
+}
+function selectedNow() {          // found again by its first line, as moves change line numbers
+  if (!selectedBlock || !docs.get(selectedBlock.file)) return null;
+  const doc = docs.get(selectedBlock.file).doc;
+  return blocksOf(selectedBlock.file).filter(c => doc.getLine(c.from) === selectedBlock.text)
+    .sort((a, c) => Math.abs(a.from - selectedBlock.from) - Math.abs(c.from - selectedBlock.from))[0] || null;
+}
+function drawSelection() {
+  document.querySelectorAll(".selBox").forEach(e => e.remove());
+  const b = selectedNow();
+  if (!b) return;
+  for (const v of views) {
+    const x = v.layer && v.blocks.find(x => x.b === b || (x.b.file === b.file && x.b.from === b.from));
+    if (!x) continue;
+    const d = document.createElement("div");
+    d.className = "selBox";
+    Object.assign(d.style, { left: x.r[0] * v.scale - 5 + "px", top: x.r[1] * v.scale - 4 + "px", width: (x.r[2] - x.r[0]) * v.scale + 10 + "px", height: (x.r[3] - x.r[1]) * v.scale + 8 + "px" });
+    v.layer.append(d);
+  }
+}
+function moveSelected(dir) {
+  const b = selectedNow();
+  if (!b || !pageReady()) return;
+  const placed = c => views.some(w => w.blocks?.some(x => x.b === c && x.placed));
+  const sibs = blocksOf(b.file).filter(c => c.parent === b.parent && !c.pin && (c === b || !placed(c))).sort((p, q) => p.from - q.from);
+  const t = sibs[sibs.indexOf(b) + dir];
+  if (!t) return note(dir < 0 ? "It's already the first." : "It's already the last.", "info");
+  if (t.fixed) return note(TIED, "error");
+  if (moveBlock(b, { b: t, where: dir < 0 ? "before" : "after" })) selectedBlock.from = dir < 0 ? t.from : t.to;
+}
+
 // --- dragging --------------------------------------------------------------------------------------------
-let dragging = null;
+let dragging = null, previewToken = 0;
+const pageSize = v => v.page.getViewport({ scale: 1 });
+// The area around a block that's drawn or blanked for it (a little more than its box), in PDF points.
+function padded(v, r) {
+  const { width, height } = pageSize(v), pad = 1.5;
+  return [Math.max(0, r[0] - pad), Math.max(0, r[1] - pad), Math.min(width, r[2] + pad), Math.min(height, r[3] + pad)];
+}
+// That part of the page as drawn, in an element placed over it.
+function pageSnapshot(v, r, cls) {
+  const [x0, y0, x1, y1] = padded(v, r), k = v.base.width / pageSize(v).width, c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round((x1 - x0) * k)); c.height = Math.max(1, Math.round((y1 - y0) * k));
+  c.getContext("2d").drawImage(v.base, x0 * k, y0 * k, (x1 - x0) * k, (y1 - y0) * k, 0, 0, c.width, c.height);
+  const el = document.createElement("div");
+  el.className = cls; el.append(c);
+  Object.assign(el.style, { left: x0 * v.scale + "px", top: y0 * v.scale + "px", width: (x1 - x0) * v.scale + "px", height: (y1 - y0) * v.scale + "px" });
+  return { el, canvas: c, x0, y0, w: x1 - x0, h: y1 - y0 };
+}
+function clearPreviews() {
+  for (const v of views) { v.preview?.root.remove(); v.preview = null; v.wrap.classList.remove("previewing"); }
+}
+// Follow the pointer until it's released; Esc cancels. The view scrolls when the pointer nears its top or bottom.
+function follow(e, move, done) {
+  e.preventDefault(); e.stopPropagation();
+  const viewer = $("#viewer");
+  let last = e, live = true;
+  const stop = () => { live = false; removeEventListener("pointermove", onMove); removeEventListener("pointerup", onUp); removeEventListener("keydown", onKey, true); dragging = null; };
+  const onMove = ev => { last = ev; move(ev); };
+  const onUp = ev => { stop(); done(ev); };
+  const onKey = ev => {
+    if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); stop(); done(null); }
+    else if (ev.key === "Shift" || ev.key === "Alt") move(new PointerEvent("pointermove", { clientX: last.clientX, clientY: last.clientY, shiftKey: ev.shiftKey, altKey: ev.altKey }));
+  };
+  const onKeyUp = ev => { if (live && (ev.key === "Shift" || ev.key === "Alt")) move(new PointerEvent("pointermove", { clientX: last.clientX, clientY: last.clientY, shiftKey: ev.shiftKey, altKey: ev.altKey })); };
+  addEventListener("keyup", onKeyUp, { once: false });
+  const tick = () => {
+    if (!live) return removeEventListener("keyup", onKeyUp);
+    const vr = viewer.getBoundingClientRect(), y = last.clientY, edge = 56;
+    const dy = y < vr.top + edge ? -Math.min(28, (vr.top + edge - y) / 2) : y > vr.bottom - edge ? Math.min(28, (y - vr.bottom + edge) / 2) : 0;
+    if (dy) { const before = viewer.scrollTop; viewer.scrollTop += dy; if (viewer.scrollTop !== before) move(last); }
+    requestAnimationFrame(tick);
+  };
+  addEventListener("pointermove", onMove); addEventListener("pointerup", onUp); addEventListener("keydown", onKey, true);
+  dragging = true;
+  requestAnimationFrame(tick);
+  move(e);
+}
+
+const fresh = b => blocksOf(b.file).includes(b);
+const notFresh = () => note("The page is still catching up with the last change: try again when it has recompiled.", "info");
+// Pressing a handle: a click selects the block, moving a few pixels picks it up.
+function pressBlock(e, v, h) {
+  if (e.button !== 0) return;
+  if (pageEdit) finishPageEdit(true);
+  const x0 = e.clientX, y0 = e.clientY;
+  const off = () => { removeEventListener("pointermove", onMove); removeEventListener("pointerup", onUp); };
+  const onMove = ev => {
+    if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
+    off();
+    if (!pageReady()) return;
+    if (!fresh(h.b)) return notFresh();
+    dragBlock(v, h, e, ev);
+  };
+  const onUp = () => { off(); selectBlock(h.b); };
+  addEventListener("pointermove", onMove); addEventListener("pointerup", onUp);
+}
+
+// Drag a block. In the text: it's lifted from its page (the blocks after it close up), the blocks where it would
+// go make room, and on release the page shows the result straight away while it recompiles. With Shift or Alt
+// held (or for a pinned block): it goes where it's dropped, with guides to the margins and the page's middle.
+function dragBlock(v, { b, r }, down, first) {
+  selectBlock(null);
+  for (const w of views) if (w.hud) { w.hud.innerHTML = ""; w.hud.dataset.key = ""; }
+  const token = ++previewToken;
+  clearPreviews();
+  const p0 = toPdf(v, down), off = [p0[0] - r[0], p0[1] - r[1]], bw = r[2] - r[0], bh = r[3] - r[1];
+  const stated = b.pin?.star && [toBp(b.pin.x), toBp(b.pin.y)];
+  const sibling = c => c !== b && c.file === b.file && c.parent === b.parent && !c.pin;
+  const sorted = w => w.blocks.filter(x => sibling(x.b) && !x.placed).sort((p, q) => p.r[1] - q.r[1]);
+  const after = sorted(v).find(x => x.r[1] > r[1] + 1);
+  const slot = b.pin ? 0 : after ? after.r[1] - r[1] : bh + 8;            // the room it takes in the text
+  const closes = (w, x) => (w === v && !b.pin && x.r[1] > r[1] + 1 ? -slot : 0);
+  // Its neighbours in the LaTeX, to tell a drop that changes nothing.
+  const inSource = blocksOf(b.file).filter(c => c === b || sibling(c)).sort((p, q) => p.from - q.from), at = inSource.indexOf(b);
+  const prevSrc = inSource[at - 1], nextSrc = inSource[at + 1];
+
+  const snap = pageSnapshot(v, r, "blockGhost"), ghost = snap.el, badge = document.createElement("span");
+  badge.className = "badge"; badge.textContent = b.pin ? "Move" : "Pin here";
+  ghost.append(badge); document.body.append(ghost);
+  document.body.classList.add("dragging-block");
+  const edge = [r[0] - snap.x0, r[1] - snap.y0];            // the block's corner inside its picture
+
+  const preview = w => {
+    if (w.preview) return w.preview;
+    const root = document.createElement("div"), items = [];
+    root.className = "dragPreview";
+    const list = w.blocks.filter(x => x.b === b || (sibling(x.b) && !x.placed));
+    for (const x of list) {                                  // blank page where the blocks were
+      const [x0, y0, x1, y1] = padded(w, x.r), c = document.createElement("div");
+      c.className = "cover";
+      Object.assign(c.style, { left: x0 * w.scale + "px", top: y0 * w.scale + "px", width: (x1 - x0) * w.scale + "px", height: (y1 - y0) * w.scale + "px" });
+      root.append(c);
+    }
+    for (const x of sorted(w)) { const s = pageSnapshot(w, x.r, "slice"); root.append(s.el); items.push({ x, el: s.el }); }
+    const mark = document.createElement("div"), gv = document.createElement("div"), gh = document.createElement("div");
+    mark.className = "dropSlot"; gv.className = "guide v"; gh.className = "guide h";
+    root.append(mark, gv, gh);
+    w.wrap.append(root); w.wrap.classList.add("previewing");
+    return w.preview = { root, items, mark, gv, gh };
+  };
+  preview(v);
+  let spot = null;
+  const layout = ev => {
+    const tv = viewAt(ev.clientX, ev.clientY), pin = !!(b.pin || ev.shiftKey || ev.altKey);
+    ghost.classList.toggle("pin", pin);
+    spot = null;
+    const scale = tv ? tv.scale : v.scale;
+    let bx = null, by = null, gx = null, gy = null;
+    if (tv) {
+      const p = toPdf(tv, ev);
+      bx = p[0] - off[0]; by = p[1] - off[1];
+      if (pin) {
+        // Guides: the text's left and right edges and the page's middle, and the tops of the other blocks.
+        const { width, height } = pageSize(tv), t = 6 / tv.scale, flow = tv.blocks.filter(x => !x.b.pin && x.b !== b && !x.placed);
+        const L = Math.min(...flow.map(x => x.r[0]), 1e9), R = Math.max(...flow.map(x => x.r[2]), -1e9);
+        const xs = [[L, L], [R - bw, R], [width / 2 - bw / 2, width / 2]].filter(([, g]) => Math.abs(g) < 1e8);
+        const ys = [...flow.map(x => [x.r[1], x.r[1]]), [height / 2 - bh / 2, height / 2]];
+        const near = (list, v0) => list.reduce((best, c) => Math.abs(c[0] - v0) < t && (!best || Math.abs(c[0] - v0) < Math.abs(best[0] - v0)) ? c : best, null);
+        const sx = near(xs, bx), sy = near(ys, by);
+        if (sx) { bx = sx[0]; gx = sx[1]; }
+        if (sy) { by = sy[0]; gy = sy[1]; }
+        spot = { pin: true, v: tv, x: stated ? stated[0] + bx - r[0] : bx, y: stated ? stated[1] + by - r[1] : by, land: [bx, by] };
+      }
+      const wr = tv.wrap.getBoundingClientRect();
+      Object.assign(ghost.style, { left: wr.left + (bx - edge[0]) * scale + "px", top: wr.top + (by - edge[1]) * scale + "px" });
+    } else Object.assign(ghost.style, { left: ev.clientX - (off[0] + edge[0]) * scale + "px", top: ev.clientY - (off[1] + edge[1]) * scale + "px" });
+    Object.assign(ghost.style, { width: snap.w * scale + "px", height: snap.h * scale + "px" });
+
+    // In the text: where it would go on the page under the pointer, by the middles of the blocks there.
+    let ins = -1, sibs = [];
+    if (tv && !pin) {
+      sibs = sorted(tv);
+      const y = toPdf(tv, ev)[1];
+      ins = sibs.filter(x => (x.r[1] + x.r[3]) / 2 + closes(tv, x) < y).length;
+      const before = sibs[ins], afterX = sibs[ins - 1];
+      const target = before && !before.b.fixed ? { b: before.b, where: "before" } : afterX && !afterX.b.fixed ? { b: afterX.b, where: "after" } : null;
+      if (target) {
+        const noop = (target.where === "before" && target.b === nextSrc) || (target.where === "after" && target.b === prevSrc);
+        const landY = before ? before.r[1] + closes(tv, before) : afterX.r[3] + closes(tv, afterX) + Math.max(4, slot - bh);
+        spot = { ...target, v: tv, noop, land: [r[0], landY] };
+      } else ins = -1;
+    }
+    for (const w of new Set([v, ...(tv ? [tv] : []), ...views.filter(w => w.preview)])) {
+      const pv = preview(w), here = w === tv && spot && !spot.pin;
+      pv.items.forEach((it, k) => { it.el.style.transform = `translateY(${(closes(w, it.x) + (here && k >= ins ? slot || bh + 8 : 0)) * w.scale}px)`; });
+      const show = (el, on, css) => { el.style.display = on ? "block" : "none"; if (on) Object.assign(el.style, css); };
+      show(pv.mark, here, here && { left: spot.land[0] * w.scale - 4 + "px", top: spot.land[1] * w.scale - 3 + "px", width: bw * w.scale + 8 + "px", height: bh * w.scale + 6 + "px" });
+      show(pv.gv, w === tv && pin && gx !== null, { left: gx * w.scale + "px" });
+      show(pv.gh, w === tv && pin && gy !== null, { top: gy * w.scale + "px" });
+    }
+  };
+  follow(first, layout, ev => {
+    document.body.classList.remove("dragging-block");
+    ghost.remove();
+    if (!ev || !spot || spot.noop) return clearPreviews();
+    if (!fresh(b) || (spot.b && !fresh(spot.b))) { clearPreviews(); return notFresh(); }
+    // Show the result now: the block, drawn where it lands, until the recompiled page replaces all this.
+    const pv = spot.v.preview, landed = document.createElement("div");
+    landed.className = "slice landed"; landed.append(snap.canvas);
+    Object.assign(landed.style, { left: (spot.land[0] - edge[0]) * spot.v.scale + "px", top: (spot.land[1] - edge[1]) * spot.v.scale + "px", width: snap.w * spot.v.scale + "px", height: snap.h * spot.v.scale + "px" });
+    pv.mark.style.display = pv.gv.style.display = pv.gh.style.display = "none";
+    pv.root.append(landed);
+    setTimeout(() => { if (previewToken === token) clearPreviews(); }, 30000);
+    if (spot.pin) pinBlock(b, r, spot).then(ok => { if (!ok) clearPreviews(); });
+    else if (!moveBlock(b, spot)) clearPreviews();
+  });
+}
+
+// The nearest place before or after a block on a page (for picture files dropped on it).
 function dropSpot(tv, p, isAllowed) {
   let best = null;
   for (const { b, r } of tv.blocks) {
@@ -1975,71 +2526,27 @@ function dragUI() {
   document.body.append(ghost, line);
   return { ghost, line, remove() { ghost.remove(); line.remove(); } };
 }
-function autoScroll(e) {
-  const vr = $("#viewer").getBoundingClientRect();
-  if (e.clientY < vr.top + 40) $("#viewer").scrollTop -= 14;
-  else if (e.clientY > vr.bottom - 40) $("#viewer").scrollTop += 14;
-}
-// Follow the pointer until it's released; Esc cancels. Calls move(e) then done(e) or nothing.
-function follow(e, move, done) {
-  e.preventDefault(); e.stopPropagation();
-  const stop = () => { removeEventListener("pointermove", onMove); removeEventListener("pointerup", onUp); removeEventListener("keydown", onKey, true); dragging = null; };
-  const onMove = ev => { autoScroll(ev); move(ev); };
-  const onUp = ev => { stop(); done(ev); };
-  const onKey = ev => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); stop(); done(null); } };
-  addEventListener("pointermove", onMove); addEventListener("pointerup", onUp); addEventListener("keydown", onKey, true);
-  dragging = true;
-  move(e);
-}
-
-const fresh = b => blocksOf(b.file).includes(b);
-const notFresh = () => note("The page is still catching up with the last change: try again when it has recompiled.", "info");
-function startMove(e, v, { b, r }) {
-  if (e.button !== 0) return;
-  if (pageEdit) { e.preventDefault(); return finishPageEdit(true); }
-  if (!pageReady()) return;
-  if (!fresh(b)) { e.preventDefault(); return notFresh(); }
-  const p0 = toPdf(v, e), off = [p0[0] - r[0], p0[1] - r[1]], ui = dragUI();
-  const at = b.pin?.star && [toBp(b.pin.x), toBp(b.pin.y)];
-  let spot = null;
-  follow(e, ev => {
-    const tv = viewAt(ev.clientX, ev.clientY);
-    spot = null; ui.line.style.display = "none";
-    if (!tv) return;
-    const p = toPdf(tv, ev), pin = b.pin || ev.shiftKey || ev.altKey;
-    Object.assign(ui.ghost.style, { left: ev.clientX - off[0] * tv.scale + "px", top: ev.clientY - off[1] * tv.scale + "px",
-      width: (r[2] - r[0]) * tv.scale + "px", height: (r[3] - r[1]) * tv.scale + "px" });
-    ui.ghost.classList.toggle("pin", !!pin);
-    if (pin) { spot = at && !isNaN(at[0] + at[1]) ? { pin: true, v: tv, x: at[0] + p[0] - p0[0], y: at[1] + p[1] - p0[1] } : { pin: true, v: tv, x: p[0] - off[0], y: p[1] - off[1] }; return; }
-    const s = dropSpot(tv, p, c => c.file === b.file && c.parent === b.parent && !within(c, b) && !c.pin);
-    if (!s) return;
-    spot = s;
-    const cr = clientRect(tv, [s.r[0], s.y, s.r[2], s.y]);
-    Object.assign(ui.line.style, { display: "block", left: cr[0] + "px", top: cr[1] + (s.where === "before" ? -3 : 2) + "px", width: cr[2] - cr[0] + "px" });
-  }, ev => {
-    ui.remove();
-    if (!ev || !spot) return;
-    if (!fresh(b) || (spot.b && !fresh(spot.b))) return notFresh();
-    if (spot.pin) pinBlock(b, r, spot);
-    else moveBlock(b, spot);
-  });
-}
 
 function moveBlock(b, s) {
   const at = s.where === "before" ? s.b.from : s.b.to + 1;
-  if (at >= b.from && at <= b.to + 1) return;
+  if (at >= b.from && at <= b.to + 1) return false;
   const lines = docs.get(b.file).doc.getValue().split("\n");
-  if (setLines(b.file, movedLines(lines, b.from, b.to, at, b.kind !== "item"))) pageChanged([b.file]);
+  if (b.fixed || !balancedLines(lines.slice(b.from, b.to + 1))) { note(TIED, "error"); return false; }
+  if (!setLines(b.file, movedLines(lines, b.from, b.to, at, b.kind !== "item"))) return false;
+  pageChanged([b.file]);
+  return true;
 }
 
 // Pin a block at a spot on a page: it goes in a textblock* (textpos), placed from the page's top left.
 async function pinBlock(b, r, s) {
-  if (b.kind === "item") return note("A list item can't be pinned on its own: pin the whole list (the outer handle).", "error");
+  const no = (msg, kind = "error") => { note(msg, kind); return false; };
+  if (b.kind === "item") return no("A list item can't be pinned on its own: pin the whole list (the outer handle).");
   if (b.kind === "env" && FLOAT_ENV.test(b.env))
-    return note(`A ${b.env.replace("*", "")} floats to where LaTeX puts it, so it can't be pinned. Pin the picture itself: put it in its own block (or drop the picture file with Shift held).`, "error");
+    return no(`A ${b.env.replace("*", "")} floats to where LaTeX puts it, so it can't be pinned. Pin the picture itself: put it in its own block (or drop the picture file with Shift held).`);
   await nearReady(s.v);
-  if (!fresh(b)) return notFresh();
+  if (!fresh(b)) return no("The page is still catching up with the last change: try again when it has recompiled.", "info");
   const lines = docs.get(b.file).doc.getValue().split("\n");
+  if (b.fixed || !balancedLines(lines.slice(b.from, b.to + 1))) return no(TIED);
   const x = fmt(Math.max(0, s.x)), y = fmt(Math.max(0, s.y));
   let from = b.from, to = b.to;
   if (b.pin) {
@@ -2059,6 +2566,7 @@ async function pinBlock(b, r, s) {
   }
   setLines(b.file, out);
   pageChanged(await needPackages([b.file], [["textpos", "absolute,overlay"]]));
+  return true;
 }
 const nearReady = v => Promise.all(views.filter(w => Math.abs(w.num - v.num) <= 1).map(w => buildDesign(w)));
 const onPage = (w, b) => (w?.blocks || []).some(x => x.b === b);
@@ -2087,6 +2595,7 @@ function startResize(e, v, pic) {
     w = Math.max(12, Math.max(p[0] - r[0], (p[1] - r[1]) / ratio));
     const cr = clientRect(v, [r[0], r[1], r[0] + w, r[1] + w * ratio]);
     Object.assign(ui.ghost.style, { left: cr[0] + "px", top: cr[1] + "px", width: cr[2] - cr[0] + "px", height: cr[3] - cr[1] + "px" });
+    ui.ghost.dataset.size = (w / 72 * 2.54).toFixed(1) + " cm";
   }, ev => { ui.remove(); if (ev) resizePicture(v, pic, w); });
 }
 function resizePicture(v, pic, w) {
@@ -2188,6 +2697,7 @@ async function beginPageEdit(v, span) {
   if (pageEdit?.span === span) return;
   if (pageEdit) await finishPageEdit(true);
   if (!pageReady()) { span.blur(); return; }
+  if (selectedBlock) selectBlock(null);
   const ed = pageEdit = { v, span, committed: span.textContent, timer: 0, where: null };
   span.classList.add("editing");
   dressSpan(span, true);
@@ -2286,9 +2796,12 @@ function attachDesign(container) {
     document.execCommand("insertText", false, (e.clipboardData.getData("text/plain") || "").replace(/\s+/g, " "));
   });
   container.addEventListener("drop", e => { if (e.target.closest?.("span.words") && ![...e.dataTransfer.types].includes("Files")) e.preventDefault(); });
+  container.addEventListener("pointerdown", e => {
+    if (selectedBlock && e.target.closest?.(".design") && !e.target.closest(".grip")) selectBlock(null);
+  });
   container.addEventListener("pointermove", e => {
     const v = views.find(v => v.layer && v.wrap.contains(e.target));
-    if (v && !e.buttons && !e.target.closest(".hud")) showHud(v, toPdf(v, e));   // not while on a handle
+    if (v && !e.buttons && !e.target.closest(".hud")) showHud(v, toPdf(v, e), !!e.target.closest("span.words"));   // not while on a handle
   });
 }
 
@@ -2393,6 +2906,10 @@ $("#zoomOut").onclick = () => { zoom = Math.max(0.4, zoom - 0.15); store.set("zo
 document.addEventListener("keydown", e => {
   if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); saveAndCompile(); return; }
   if (e.target.closest(".CodeMirror") || ["TEXTAREA", "INPUT", "SELECT"].includes(e.target.tagName) || e.target.isContentEditable) return;
+  if (tool === "design" && selectedBlock && (e.key === "ArrowUp" || e.key === "ArrowDown") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault(); moveSelected(e.key === "ArrowUp" ? -1 : 1); return;
+  }
+  if (tool === "design" && selectedBlock && e.key === "Escape") { selectBlock(null); return; }
   if ((e.ctrlKey || e.metaKey) && e.key === "z") { e.preventDefault(); if (tool === "design") undoPage(); else undoMark(); }
   else if (e.key === "o" && !$("#viewOriginal").hidden) setView(!viewOriginal);
   else if (viewOriginal) return;                     // the imported PDF is for looking at only

@@ -73,7 +73,8 @@ Latex-Copilot finds the main document (the file with `\documentclass`) by itself
 **Edit page** (key **D**) turns the compiled PDF into the editor, a bit like a design program. The LaTeX changes to match, and the PDF recompiles a moment after you stop.
 
 - **Type on the page:** click words and type. Enter or a click elsewhere finishes; Esc drops what you haven't finished. A change that would cut through LaTeX commands (say, half of an `\emph{…}` and the words after it) isn't made; use **Edit text** for those.
-- **Move things:** hover a paragraph, heading, list, list item or figure, and drag the handle on its left. A line shows where it will go in the text.
+- **Move things:** each paragraph, heading, list, list item, table and picture is its own block. Hover it to see what it is, and drag the handle on its left; the page makes room where it will go. Something its LaTeX puts at a fixed spot (a logo in the corner, say) is marked as placed, and isn't dragged.
+- **Spacing:** point at the space between two blocks to see how big it is, and drag it up or down. That sets a `\vspace` there: the one already in your LaTeX if there is one (in its own unit), or a new one in points. Double-click the space to take out what was added.
 - **Pin anywhere:** hold **Shift** (or Alt) as you drop, to pin the block at that spot on the page, for a logo for instance. Pinned blocks use the `textpos` package, added for you. Drag a pinned block to move it on the page. Figures float, so they can't be pinned; pin the picture itself.
 - **Pictures:** drag a picture's corner to resize it. Drop a picture file on the page to add it there (with Shift, it's pinned).
 - **Ctrl+Z** undoes the last change made on the page.
