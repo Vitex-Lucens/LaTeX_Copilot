@@ -181,6 +181,27 @@
   body[data-tool="eraser"] .overlay { cursor: not-allowed; }
   body[data-tool="text"] .overlay { cursor: text; }
   body.busy .overlay { pointer-events: none; }
+  /* Edit page: words on the page you can type in, and handles to move blocks and resize pictures */
+  body[data-tool="design"] .overlay { pointer-events: none; }
+  body[data-view="original"] .design { display: none; }
+  .page .design { position: absolute; inset: 0; z-index: 1; }
+  .design .textLayer { position: absolute; inset: 0; overflow: hidden; line-height: 1; text-size-adjust: none; -webkit-text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; }
+  .design .textLayer span, .design .textLayer br { color: transparent; position: absolute; white-space: pre; transform-origin: 0% 0%; }
+  .design .textLayer span.markedContent { top: 0; height: 0; }
+  .design .textLayer span.words { cursor: text; outline: none; caret-color: var(--accent); border-radius: 2px; }
+  .design .textLayer span.words:hover { background: rgba(37, 99, 235, .08); }
+  .design .textLayer span.editing, .design .textLayer span.editing:hover { color: #111; background: #fff; box-shadow: 0 0 0 2px var(--accent); z-index: 1; }
+  :root[data-pdfinvert] .design .textLayer span.editing { color: rgb(214, 230, 233); background: rgb(15, 43, 54); }
+  .design .hud { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+  .hud .outline { position: absolute; border: 1px dashed var(--accent); border-radius: 3px; }
+  .hud .outline.pinned, .hud .outline.picture { border-style: solid; }
+  .hud .grip { position: absolute; pointer-events: auto; cursor: grab; border-radius: 3px; background-color: var(--accent);
+    background-image: radial-gradient(rgba(255,255,255,.95) 1px, transparent 1.4px); background-size: 5px 5px; background-position: 2px 2px; }
+  .hud .grip:hover { filter: brightness(1.15); }
+  .hud .corner { position: absolute; pointer-events: auto; cursor: nwse-resize; background: #fff; border: 2px solid var(--accent); border-radius: 2px; }
+  .dragGhost { position: fixed; z-index: 30; pointer-events: none; border: 1px dashed var(--accent); border-radius: 3px; background: rgba(37, 99, 235, .10); }
+  .dragGhost.pin { border-style: solid; background: rgba(37, 99, 235, .22); }
+  .dropLine { position: fixed; z-index: 30; pointer-events: none; height: 0; border-top: 3px solid var(--accent); border-radius: 2px; display: none; }
   .pin { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; background: #2563eb; color: #fff;
          font-size: 12px; font-weight: 700; display: grid; place-items: center; cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,.35); z-index: 2; user-select: none; }
   .pin.empty { background: #94a3b8; }
@@ -316,6 +337,7 @@
   <div class="seg" role="group" aria-label="PDF tool">
     <button id="toolSelect" class="active" title="Select: click the PDF to jump to the source (S)"><i data-icon="pointer"></i><span class="lbl">Select</span></button>
     <button id="toolText" title="Edit text: click a paragraph in the PDF to change its LaTeX there (T). In Select, double-click does the same."><i data-icon="type"></i><span class="lbl">Edit text</span></button>
+    <button id="toolPage" title="Edit page (D): click words on the page and type; drag a block by its handle to move it (hold Shift as you drop to pin it there); drag a picture's corner to resize it; drop a picture file on the page to add it. Ctrl+Z undoes."><i data-icon="layout"></i><span class="lbl">Edit page</span></button>
     <button id="toolPencil" title="Pencil (P)"><i data-icon="pencil"></i><span class="lbl">Pencil</span></button>
     <button id="toolComment" title="Comment (C)"><i data-icon="comment"></i><span class="lbl">Comment</span></button>
     <button id="toolEraser" title="Eraser (E)"><i data-icon="eraser"></i><span class="lbl">Eraser</span></button>
@@ -444,6 +466,7 @@ const ICONS = {
   locate: '<circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4"/><circle cx="12" cy="12" r="1.2"/>',
   pointer: '<path d="M5.5 4l5.2 15 2.3-6.3 6.3-2.3z"/>',
   type: '<path d="M5.5 7V5h13v2M12 5v14M9 19h6"/>',
+  layout: '<rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M3.5 9.5h17M9.5 9.5v11"/>',
   pencil: '<path d="M4.5 19.5l1-4.5L16 4.5l3.5 3.5L9 18.5z"/><path d="M13.5 7l3.5 3.5"/>',
   comment: '<path d="M4.5 5.5h15v10h-9l-4.5 3.5v-3.5h-1.5z"/>',
   eraser: '<path d="M8.5 19.5h11"/><path d="M5 15.5l9.5-9.5 4.5 4.5-8 8H8z"/><path d="M10 10.5l4.5 4.5"/>',
@@ -692,14 +715,14 @@ function flashLine(line) {
   setTimeout(() => cm.removeLineClass(h, "background", "cm-sync-flash"), 1200);
 }
 
-async function gotoSource(file, line) {
+async function gotoSource(file, line, { focus = true } = {}) {
   if (file !== currentFile || !isText(file)) await openFile(file);
   if (currentFile !== file || !isText(file)) return;
   line = Math.max(1, Math.min(line, cm.lineCount()));
   cm.setCursor({ line: line - 1, ch: 0 });
   cm.scrollIntoView({ line: line - 1, ch: 0 }, cm.getScrollInfo().clientHeight / 3);
   flashLine(line);
-  cm.focus();
+  if (focus) cm.focus();
 }
 
 function editorContext() {
@@ -972,7 +995,7 @@ async function loadPdf(preserveScroll = true) {
   const url = (viewOriginal ? "/api/raw?path=import/original.pdf&t=" : "/pdf?t=") + Date.now();
   try {
     pdfDoc = await pdfjsLib.getDocument({ url, isEvalSupported: false }).promise;   // no code from PDFs (CVE-2024-4367)
-    textCache.clear();
+    textCache.clear(); syncBoxes.clear();
   } catch (e) {
     pdfDoc = null; $("#pages").innerHTML = ""; views = []; updateEmpty(true); return;
   }
@@ -1100,6 +1123,11 @@ $("#viewer").addEventListener("drop", e => {
   if (f) importPdfFile(f); else note("Drop a PDF file to import it.", "error");
 });
 
+$("#viewer").addEventListener("dragover", fileDragOver);
+$("#viewer").addEventListener("dragleave", e => { if (!$("#viewer").contains(e.relatedTarget)) fileDragEnd(); });
+$("#viewer").addEventListener("drop", fileDropped);
+attachDesign($("#pages"));
+
 async function importPdfFile(file) {
   if (busy || !claudeReady()) return;
   setBusy(true);
@@ -1223,6 +1251,10 @@ async function renderAll() {
       .promise.then(() => { if (inverted) { invertCanvas(base); base.style.visibility = ""; } }).catch(() => {});
   }
   if (token !== renderToken) return;
+  if (pageEdit?.span) {
+    if (pageEdit.span.textContent !== pageEdit.committed) { pageRenderHeld = true; return; }   // typing: it waits
+    pageEdit.reopen = spanPoint(pageEdit.v, pageEdit.span); pageEdit.span = null;
+  }
   const container = $("#pages");
   container.innerHTML = "";
   container.append(frag);
@@ -1230,6 +1262,7 @@ async function renderAll() {
   views.forEach(redrawOverlay);
   renderPins();
   snapPages();
+  if (tool === "design") watchDesign();
   $("#zoomLabel").textContent = Math.round(zoom * 100) + "%";
 }
 
@@ -1442,6 +1475,823 @@ $("#textEdit textarea").addEventListener("keydown", e => {
   e.stopPropagation();
 });
 
+// ------------------------------------------------------------- edit page ----
+// Edit page (D): the compiled PDF becomes the editor, a bit like a design program. Click words on the page and
+// type: the change is made in the LaTeX and the PDF recompiles a moment after typing stops. Each block (paragraph,
+// heading, list, list item, figure) shows a handle on the left: drag it to move the block in the text, or hold
+// Shift (or Alt) as you drop to pin it at that spot on the page (the textpos package). Drag a picture's corner
+// to resize it, and drop a picture file on the page to add it there. Ctrl+Z undoes the last change made here.
+const PIN_ENV = /^textblock\*?$/, FLOAT_ENV = /^(figure|table|sidewaysfigure|sidewaystable|wrapfigure|wraptable|algorithm|marginfigure)\*?$/;
+const LIST_ENV = /^(itemize|enumerate|description|compactitem|compactenum|inparaenum)$/;
+const HEAD_LINE = /^\s*\\(part|chapter|section|subsection|subsubsection|paragraph|subparagraph)\*?\s*[[{]/;
+const SOLO_LINE = /^\s*\\(maketitle|tableofcontents|listoffigures|listoftables|newpage|clearpage|cleardoublepage|pagebreak|includegraphics|vspace|vfill|bigskip|medskip|smallskip|input|include|printbibliography|bibliography|appendix|noindent\\includegraphics)\b/;
+let pageEdit = null;          // words being typed on the page: {v, span, file, line, committed, timer}
+let pageUndo = [];            // each change made on the page: [{path, size}] (size: the file's undo count after it)
+const pageTouched = new Set();// files changed on the page and not saved yet
+let pageCompiling = false, pageRecompile = false, pageRenderHeld = false;
+const syncBoxes = new Map();  // page -> SyncTeX boxes [[file, line, x, y, w, h]] of the PDF shown
+
+// --- what the LaTeX prints -------------------------------------------------------------------------------
+// The page's text and the LaTeX are compared as plain characters: typographic quotes, ligatures and
+// non-breaking spaces become what you'd type.
+const PLAIN = { "\u2018": "'", "\u2019": "'", "\u201A": "'", "\u201C": '"', "\u201D": '"', "\u201E": '"', "\u00A0": " ", "\u2010": "-", "\u2011": "-" };
+const plain = s => s.normalize("NFKC").replace(/[\u2018\u2019\u201A\u201C\u201D\u201E\u00A0\u2010\u2011]/g, c => PLAIN[c]);
+const NOT_PRINTED = new Set(("label ref eqref pageref autoref cref Cref nameref cite citep citet citealp citeauthor citeyear "
+  + "nocite parencite textcite autocite footcite footnote footnotemark footnotetext includegraphics input include "
+  + "usepackage RequirePackage documentclass begin end vspace hspace addvspace bibliography bibliographystyle "
+  + "addbibresource newcommand renewcommand providecommand newenvironment renewenvironment DeclareMathOperator "
+  + "setlength addtolength setcounter addtocounter url hypersetup pagestyle thispagestyle geometry color definecolor "
+  + "graphicspath index glossary marginpar").split(" "));
+const FIRST_NOT_PRINTED = new Set(["href", "textcolor", "colorbox", "foreignlanguage"]);
+const PRINTS = { ldots: "...", dots: "...", textellipsis: "...", LaTeX: "LaTeX", TeX: "TeX", textendash: "\u2013",
+  textemdash: "\u2014", S: "\u00A7", P: "\u00B6", copyright: "\u00A9", textregistered: "\u00AE", texttrademark: "\u2122",
+  textbackslash: "\\", textasciitilde: "~", textasciicircum: "^", ss: "\u00DF", ae: "\u00E6", AE: "\u00C6",
+  oe: "\u0153", OE: "\u0152", o: "\u00F8", O: "\u00D8", aa: "\u00E5", AA: "\u00C5", l: "\u0142", L: "\u0141",
+  i: "\u0131", textbar: "|", textless: "<", textgreater: ">", textquotedbl: '"', euro: "\u20AC", pounds: "\u00A3" };
+const ACCENT = { "'": "\u0301", "`": "\u0300", "^": "\u0302", '"': "\u0308", "~": "\u0303", "=": "\u0304", ".": "\u0307",
+  c: "\u0327", v: "\u030C", u: "\u0306", H: "\u030B", k: "\u0328", r: "\u030A" };
+
+// A stretch of LaTeX as it prints, roughly, one character at a time: text[k] came from src[from[k], to[k]), and
+// shown[i] is 1 where src[i] is printed text or space rather than markup. Maths prints as one character that
+// matches nothing; the arguments of commands like \cite and \label print nothing.
+function printedText(src) {
+  const text = [], from = [], to = [], shown = new Uint8Array(src.length + 1), n = src.length;
+  const put = (s, a, b) => { for (const ch of plain(s)) { text.push(ch); from.push(a); to.push(b); } shown.fill(1, a, b); };
+  const space = (a, b, isText = true) => {
+    if (text.length && text[text.length - 1] === " ") to[to.length - 1] = b;
+    else if (text.length) { text.push(" "); from.push(a); to.push(b); }
+    if (isText) shown.fill(1, a, b);
+  };
+  const group = (j, open, close) => {        // j at `open`: the index after its match, or -1
+    for (let k = j, depth = 0; k < n; k++) {
+      if (src[k] === "\\") { k++; continue; }
+      if (src[k] === open) depth++;
+      else if (src[k] === close && --depth === 0) return k + 1;
+    }
+    return -1;
+  };
+  const args = (k, braces) => {               // skip [options] and up to `braces` {arguments}
+    for (;;) {
+      let t = k;
+      while (src[t] === " " || src[t] === "\t") t++;
+      const e = src[t] === "[" ? group(t, "[", "]") : src[t] === "{" && braces > 0 ? (braces--, group(t, "{", "}")) : -1;
+      if (e < 0) return k;
+      k = e;
+    }
+  };
+  let i = 0;
+  while (i < n) {
+    const c = src[i];
+    if (c === "%") {                          // a comment, its line end and the next line's indent
+      let j = src.indexOf("\n", i); j = j < 0 ? n : j + 1;
+      while (src[j] === " " || src[j] === "\t") j++;
+      i = j; continue;
+    }
+    if (/\s/.test(c)) { let j = i; while (j < n && /\s/.test(src[j])) j++; space(i, j); i = j; continue; }
+    if (c === "~") { space(i, i + 1); i++; continue; }
+    if (c === "{" || c === "}") { i++; continue; }
+    if (c === "$") {
+      const two = src[i + 1] === "$"; let j = i + (two ? 2 : 1);
+      while (j < n && !(src[j] === "$" && src[j - 1] !== "\\")) j++;
+      j = Math.min(n, j + (two ? 2 : 1));
+      text.push("\uFFFF"); from.push(i); to.push(j); i = j; continue;
+    }
+    if (src.startsWith("---", i)) { put("\u2014", i, i + 3); i += 3; continue; }
+    if (src.startsWith("--", i)) { put("\u2013", i, i + 2); i += 2; continue; }
+    if (c === "`" || c === "'") { const two = src[i + 1] === c ? 2 : 1; put(two === 2 ? '"' : "'", i, i + two); i += two; continue; }
+    if (c !== "\\") { put(c, i, i + 1); i++; continue; }
+    const d = src[i + 1] ?? "";
+    if (d === "(" || d === "[") {
+      const e = src.indexOf(d === "(" ? "\\)" : "\\]", i + 2), j = e < 0 ? n : e + 2;
+      text.push("\uFFFF"); from.push(i); to.push(j); i = j; continue;
+    }
+    if (d && "%&#$_{}".includes(d)) { put(d, i, i + 2); i += 2; continue; }
+    if (d === "\\") { space(i, i + 2, false); i = args(i + 2, 0); continue; }
+    if (d === " " || d === "\n" || d === "\t") { space(i, i + 2); i += 2; continue; }
+    if (d && ",;:!/@-".includes(d)) { i += 2; continue; }
+    const name = /^[a-zA-Z]+/.exec(src.slice(i + 1, i + 41))?.[0];
+    const accent = !name && d in ACCENT ? d : name && name.length === 1 && "cvuHkr".includes(name) && /^\s*\{/.test(src.slice(i + 2, i + 6)) ? name : null;
+    if (accent) {
+      let j = i + 1 + accent.length;
+      while (src[j] === " ") j++;
+      let ch = src[j], e = j + 1;
+      if (ch === "{") { const g = group(j, "{", "}"); ch = src.slice(j + 1, g < 0 ? j + 2 : g - 1).replace(/^\\i\b|^\\j\b/, m => m[1]); e = g < 0 ? j + 2 : g; }
+      put(((ch || "") + ACCENT[accent]).normalize("NFC"), i, e); i = e; continue;
+    }
+    if (!name) { i += 2; continue; }
+    let j = i + 1 + name.length;
+    if (src[j] === "*") j++;
+    if (name in PRINTS) { put(PRINTS[name], i, j); while (src[j] === " " || src[j] === "\t") j++; i = j; continue; }
+    let k = j;                                // TeX skips the spaces after a command's name, and one line end
+    while (src[k] === " " || src[k] === "\t") k++;
+    if (src[k] === "\n" && !/^[ \t]*\n/.test(src.slice(k + 1, k + 80))) { k++; while (src[k] === " " || src[k] === "\t") k++; }
+    i = NOT_PRINTED.has(name) ? args(k, Infinity) : FIRST_NOT_PRINTED.has(name) ? args(k, 1) : args(k, 0);
+  }
+  return { text: text.join(""), from, to, shown };
+}
+
+// Find the words a span of the page showed (`was`) in the LaTeX near `line`, and say where in the LaTeX
+// `was[a, b)` is: {from, to} offsets into the document, or null when that can't be told (or isn't plain text).
+function locatePrinted(doc, line, was, a, b) {
+  const lo = Math.max(0, line - 1 - 40), hi = Math.min(doc.lineCount() - 1, line - 1 + 40);
+  const base = doc.indexFromPos({ line: lo, ch: 0 });
+  const src = doc.getRange({ line: lo, ch: 0 }, { line: hi, ch: doc.getLine(hi).length });
+  const pr = printedText(src);
+  const P = [], Pat = [];
+  for (let k = 0; k < pr.text.length; k++) if (pr.text[k] !== " ") { P.push(pr.text[k]); Pat.push(k); }
+  const Ps = P.join(""), syncAt = doc.indexFromPos({ line: line - 1, ch: 0 }) - base;
+  const tries = [[1e9, 1e9], [1e9, 30], [30, 1e9], [30, 30], [15, 15], [15, 5], [5, 15], [8, 8], [5, 3], [3, 5], [4, 0], [0, 4]];
+  for (const [L, R] of tries) {
+    let cs = Math.max(0, a - L), ce = Math.min(was.length, b + R);
+    while (cs > 0 && !was.slice(cs, a).trim()) cs--;           // something printed on each side of a space
+    while (ce < was.length && !was.slice(b, ce).trim()) ce++;
+    while (cs < a && was[cs] === " ") cs++;
+    while (ce > b && was[ce - 1] === " ") ce--;
+    const ctx = was.slice(cs, ce), rank = [], C = [];
+    for (let k = 0; k < ctx.length; k++) { rank.push(C.length); if (ctx[k] !== " ") C.push(ctx[k]); }
+    if (C.length < 3) continue;
+    const Cs = C.join("");
+    let best = -1, bestDist = Infinity;
+    for (let at = Ps.indexOf(Cs); at >= 0; at = Ps.indexOf(Cs, at + 1)) {
+      const dist = Math.abs(pr.from[Pat[at]] - syncAt);
+      if (dist < bestDist) { best = at; bestDist = dist; }
+    }
+    if (best < 0) continue;
+    const pj = k => Pat[best + rank[k]];                       // ctx[k] (printed) -> index in pr.text
+    const prevChar = k => { while (k >= 0 && ctx[k] === " ") k--; return k; };
+    const nextChar = k => { while (k < ctx.length && ctx[k] === " ") k++; return k < ctx.length ? k : -1; };
+    const spaceAt = k => {                                     // the LaTeX space for a space on the page, if any
+      const l = prevChar(k), r = nextChar(k);
+      if (l < 0 || r < 0) return -1;
+      for (let q = pj(l) + 1; q < pj(r); q++) if (pr.text[q] === " ") return q;
+      return -1;
+    };
+    const aa = a - cs, bb = b - cs;
+    let s, e, pre = "";
+    if (aa === bb) {
+      if (aa > 0 && ctx[aa - 1] !== " ") s = pr.to[pj(aa - 1)];
+      else if (aa < ctx.length && ctx[aa] !== " ") s = pr.from[pj(aa)];
+      else { s = pr.to[pj(prevChar(aa - 1))]; pre = " "; }
+      e = s;
+    } else {
+      if (ctx[aa] !== " ") s = pr.from[pj(aa)];
+      else { const q = spaceAt(aa); s = q >= 0 ? pr.from[q] : pr.to[pj(prevChar(aa))]; }
+      if (ctx[bb - 1] !== " ") e = pr.to[pj(bb - 1)];
+      else { const q = spaceAt(bb - 1); e = q >= 0 ? pr.to[q] : pr.from[pj(nextChar(bb - 1))]; }
+    }
+    if (e < s) return null;
+    for (let k = s; k < e; k++) if (!pr.shown[k]) return null;   // the change would cut through LaTeX commands
+    return { from: base + s, to: base + e, pre };
+  }
+  return null;
+}
+
+const texEscape = s => s.replace(/[\\{}$&#%_^~]/g, ch => ({ "\\": "\\textbackslash{}", "^": "\\textasciicircum{}",
+  "~": "\\textasciitilde{}" })[ch] || "\\" + ch);
+
+// --- blocks ----------------------------------------------------------------------------------------------
+// The document body as blocks a person would move: paragraphs, headings, environments (a figure, a list),
+// lines that stand alone (\maketitle, \includegraphics), and the items of a list.
+function blocksOf(path) {
+  const d = docs.get(path);
+  if (!d) return [];
+  const doc = d.doc, gen = doc.changeGeneration();
+  if (d.blocks?.gen === gen) return d.blocks.list;
+  const n = doc.lineCount(), code = i => doc.getLine(i).replace(/(^|[^\\])%.*/, "$1");
+  const braces = s => (s.replace(/\\./g, "").match(/\{/g) || []).length - (s.replace(/\\./g, "").match(/\}/g) || []).length;
+  let start = 0, end = n;
+  for (let k = 0; k < n; k++) if (/^\s*\\begin\{document\}/.test(code(k))) { start = k + 1; break; }
+  for (let k = n - 1; k >= start; k--) if (/^\s*\\end\{document\}/.test(code(k))) { end = k; break; }
+  const all = [];
+  const items = (i, stop, parent) => {
+    const out = []; let cur = null, depth = 0;
+    for (let k = i; k < stop; k++) {
+      const t = code(k);
+      if (depth === 0 && /^\s*\\item\b/.test(t)) { cur = { file: path, from: k, to: k, kind: "item", parent }; out.push(cur); }
+      else if (cur && t.trim()) cur.to = k;
+      for (const x of t.matchAll(/\\(begin|end)\{[^}]*\}/g)) depth += x[1] === "begin" ? 1 : -1;
+    }
+    return out;
+  };
+  // A pinned block's insides are blocks too (its parts can't move out of it, but a list's items can be reordered).
+  const scan = (i, stop, parent) => {
+    const out = [];
+    while (i < stop) {
+      const t = code(i);
+      if (!t.trim() || /^\s*\\end\{/.test(t)) { i++; continue; }
+      const m = t.match(/^\s*\\begin\{([^}]+)\}/);
+      let b;
+      if (m) {
+        const env = m[1], re = new RegExp(`\\\\(begin|end)\\{${env.replace(/[*]/g, "\\*")}\\}`, "g");
+        let j = i, depth = 0;
+        for (; j < stop; j++) { for (const x of code(j).matchAll(re)) depth += x[1] === "begin" ? 1 : -1; if (depth <= 0) break; }
+        b = { file: path, from: i, to: Math.min(j, stop - 1), kind: "env", env, parent };
+        const p = t.match(/\\begin\{textblock\*?\}\{([^}]*)\}\s*\(([^,)]*),([^)]*)\)/);
+        if (PIN_ENV.test(env) && p) b.pin = { w: p[1].trim(), x: p[2].trim(), y: p[3].trim(), star: t.includes("textblock*") };
+      } else if (HEAD_LINE.test(t) || SOLO_LINE.test(t)) {
+        let j = i, depth = 0;
+        for (; j < stop; j++) { depth += braces(code(j)); if (depth <= 0) break; }
+        b = { file: path, from: i, to: Math.min(j, stop - 1), kind: HEAD_LINE.test(t) ? "head" : "solo", parent };
+      } else {
+        let j = i;
+        while (j + 1 < stop && code(j + 1).trim() && !/^\s*\\(begin|end)\{/.test(code(j + 1)) && !HEAD_LINE.test(code(j + 1)) && !SOLO_LINE.test(code(j + 1))) j++;
+        b = { file: path, from: i, to: j, kind: "par", parent };
+      }
+      all.push(b); out.push(b);
+      if (b.pin) b.children = scan(b.from + 1, b.to, b);
+      else if (b.kind === "env" && LIST_ENV.test(b.env)) { b.children = items(b.from + 1, b.to, b); all.push(...b.children); }
+      i = b.to + 1;
+    }
+    return out;
+  };
+  scan(start, end, null);
+  d.blocks = { gen, list: all };
+  return all;
+}
+
+// Where a block is on one page, from the SyncTeX boxes of its lines (and of the blank line that ends a paragraph).
+function blockRect(b, boxes) {
+  const doc = docs.get(b.file)?.doc;
+  if (!doc) return null;
+  let last = b.to + 1;
+  if (b.kind === "par" && b.to + 1 < doc.lineCount() && !doc.getLine(b.to + 1).trim()) last++;
+  let r = null;
+  for (const [f, ln, x, y, w, h] of boxes) {
+    if (f !== b.file || ln < b.from + 1 || ln > last) continue;
+    r = r ? [Math.min(r[0], x), Math.min(r[1], y), Math.max(r[2], x + w), Math.max(r[3], y + h)] : [x, y, x + w, y + h];
+  }
+  return r;
+}
+
+// Pictures on a page (PDF points from the top left), from what pdf.js draws.
+async function pagePictures(page) {
+  const ops = await page.getOperatorList(), O = pdfjsLib.OPS, U = pdfjsLib.Util;
+  const vp = page.getViewport({ scale: 1 }), out = [], stack = [];
+  let ctm = [1, 0, 0, 1, 0, 0];
+  const square = m => {
+    const t = U.transform(vp.transform, m), pts = [[0, 0], [1, 0], [0, 1], [1, 1]].map(p => U.applyTransform(p, t));
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  };
+  for (let k = 0; k < ops.fnArray.length; k++) {
+    const fn = ops.fnArray[k], a = ops.argsArray[k];
+    if (fn === O.save) stack.push(ctm);
+    else if (fn === O.restore) ctm = stack.pop() || [1, 0, 0, 1, 0, 0];
+    else if (fn === O.transform) ctm = U.transform(ctm, a);
+    else if (fn === O.paintFormXObjectBegin) {
+      stack.push(ctm);
+      if (a[0]) ctm = U.transform(ctm, a[0]);
+      const bb = a[1];
+      if (bb) {                                               // an included PDF figure is a form
+        const t = U.transform(vp.transform, ctm), p = [U.applyTransform([bb[0], bb[1]], t), U.applyTransform([bb[2], bb[3]], t)];
+        out.push([Math.min(p[0][0], p[1][0]), Math.min(p[0][1], p[1][1]), Math.max(p[0][0], p[1][0]), Math.max(p[0][1], p[1][1])]);
+      }
+    } else if (fn === O.paintFormXObjectEnd) ctm = stack.pop() || [1, 0, 0, 1, 0, 0];
+    else if (fn === O.paintImageXObject || fn === O.paintInlineImageXObject || fn === O.paintImageMaskXObject || fn === O.paintJpegXObject) out.push(square(ctm));
+  }
+  return out.filter(r => r[2] - r[0] > 4 && r[3] - r[1] > 4);
+}
+
+// --- the layer over each page ----------------------------------------------------------------------------
+function buildDesign(v) {
+  if (viewOriginal) return Promise.resolve();
+  return v.ready ||= buildLayer(v);
+}
+async function buildLayer(v) {
+  const layer = document.createElement("div"), tl = document.createElement("div"), hud = document.createElement("div");
+  layer.className = "design"; tl.className = "textLayer"; hud.className = "hud";
+  tl.style.setProperty("--scale-factor", v.scale);
+  layer.append(tl, hud);
+  v.wrap.append(layer);
+  Object.assign(v, { layer, hud, blocks: [], pictures: [] });
+  try {
+    const vp = v.page.getViewport({ scale: v.scale }), tc = await v.page.getTextContent(), divs = [];
+    await pdfjsLib.renderTextLayer({ textContentSource: tc, container: tl, viewport: vp, textDivs: divs }).promise;
+    const items = tc.items.filter(i => i.str !== undefined);     // one span for each of these, in order
+    divs.forEach((s, k) => {
+      if (s.children.length || !/[\p{L}\p{N}]/u.test(s.textContent)) return;      // words, not bullets or rules
+      s.textContent = plain(s.textContent);
+      s.contentEditable = "true"; s.spellcheck = false; s.classList.add("words");
+      s.dataset.face = faceOf(v.page, items[k]?.fontName);
+    });
+  } catch (e) { console.warn("text layer", e); }
+  try {
+    if (!syncBoxes.has(v.num)) {
+      // A printed line's box can be tagged with the next source line too (the one that ended its paragraph,
+      // such as the next \item): it belongs to the first line that has it.
+      const all = (await api("/api/sync/boxes?page=" + v.num)).boxes, first = new Map();
+      for (const [f, ln, ...r] of all) { const k = f + "|" + r.join(); if (!first.has(k) || first.get(k) > ln) first.set(k, ln); }
+      syncBoxes.set(v.num, all.filter(([f, ln, ...r]) => first.get(f + "|" + r.join()) === ln));
+    }
+    const boxes = syncBoxes.get(v.num);
+    for (const f of new Set(boxes.map(b => b[0]))) if (isText(f)) await loadDoc(f).catch(() => {});
+    for (const f of new Set(boxes.map(b => b[0])))
+      for (const b of blocksOf(f)) { const r = blockRect(b, boxes); if (r) v.blocks.push({ b, r }); }
+    const lines = boxes.filter(([f, ln]) => /\\includegraphics\b/.test(docs.get(f)?.doc.getLine(ln - 1) || ""));
+    for (const r of await pagePictures(v.page)) {
+      let best = null, score = 0.3;
+      for (const [f, ln, x, y, w, h] of lines) {
+        const ix = Math.max(0, Math.min(r[2], x + w) - Math.max(r[0], x)), iy = Math.max(0, Math.min(r[3], y + h) - Math.max(r[1], y));
+        const s = (ix * iy) / Math.max((r[2] - r[0]) * (r[3] - r[1]), w * h);
+        if (s > score) { score = s; best = { file: f, line: ln }; }
+      }
+      if (best) v.pictures.push({ r, ...best, gen: docs.get(best.file).doc.changeGeneration() });
+    }
+  } catch (e) { if (e.status !== 404) console.warn("page blocks", e); }
+  if (pageEdit?.reopen?.page === v.num) reopenPageEdit(v);
+}
+// The kind of type a span is set in, from its PDF font's name, so typed words look like the page's.
+function faceOf(page, fontName) {
+  let f = null;
+  try { if (fontName && page.commonObjs.has(fontName)) f = page.commonObjs.get(fontName); } catch { }
+  const name = (f?.name || "").replace(/^[A-Z]{6}\+/, "");
+  const kind = /CMTT|LMMono|Courier|Mono|Typewriter|Inconsolata|Consol|Menlo/i.test(name) ? "mono"
+    : /Sans|CMSS|LMSans|Helvetica|Arial|Heros|Biolinum|Fira|Source ?Sans|Roboto|Open ?Sans|Lato|Calibri/i.test(name) ? "sans"
+    : name ? "serif" : "";
+  const italic = f?.italic || /Ital|Obli|CMTI|CMSL|CMMI|-It\b|Slant|TI\d/i.test(name), bold = f?.bold || /Bold|CMBX|-Bd\b|Black|Heavy|Semibold/i.test(name);
+  return [kind, italic ? "italic" : "", bold ? "bold" : ""].filter(Boolean).join(" ");
+}
+const FACES = { serif: '"Latin Modern Roman", "LM Roman 10", "CMU Serif", "Computer Modern Serif", "TeX Gyre Termes", Georgia, "Times New Roman", serif',
+  sans: '"Latin Modern Sans", "LM Sans 10", "CMU Sans Serif", Helvetica, Arial, sans-serif',
+  mono: '"Latin Modern Mono", "LM Mono 10", "CMU Typewriter Text", Menlo, Consolas, monospace' };
+// While typing, a span shows its words in the page's kind of type, stretched to the width the page gives them.
+function dressSpan(span, on) {
+  if (!on) { Object.assign(span.style, span._was || {}); span.style.minWidth = ""; return; }
+  const face = (span.dataset.face || "").split(" "), was = { fontFamily: span.style.fontFamily, fontStyle: span.style.fontStyle, fontWeight: span.style.fontWeight, transform: span.style.transform };
+  span._was = was;
+  const width = span.getBoundingClientRect().width, plainX = !was.transform || /^scaleX\([\d.e-]+\)$/.test(was.transform.trim());
+  if (FACES[face[0]] && plainX) {
+    Object.assign(span.style, { fontFamily: FACES[face[0]], fontStyle: face.includes("italic") ? "italic" : "normal", fontWeight: face.includes("bold") ? "bold" : "normal" });
+    const natural = span.offsetWidth;
+    if (natural > 0 && width > 0) span.style.transform = `scaleX(${width / natural})`;
+  }
+  span.style.minWidth = span.offsetWidth + "px";
+}
+// Pages get their layer as they come near the screen, so a long document stays quick.
+let designWatch = null;
+function watchDesign() {
+  designWatch?.disconnect();
+  designWatch = new IntersectionObserver(entries => {
+    for (const en of entries) if (en.isIntersecting) { const v = views.find(v => v.wrap === en.target); if (v) buildDesign(v); }
+  }, { root: $("#viewer"), rootMargin: "1000px 0px" });
+  views.forEach(v => designWatch.observe(v.wrap));
+}
+function dropDesign() {
+  designWatch?.disconnect(); designWatch = null;
+  for (const v of views) { v.layer?.remove(); v.layer = null; v.ready = null; }
+  if (pageEdit) finishPageEdit(true);       // keep what was typed
+}
+
+const clientRect = (v, r) => { const w = v.wrap.getBoundingClientRect(); return [w.left + r[0] * v.scale, w.top + r[1] * v.scale, w.left + r[2] * v.scale, w.top + r[3] * v.scale]; };
+const viewAt = (x, y) => views.find(v => { const r = v.wrap.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; });
+const fmt = n => (Math.round(n * 10) / 10).toString();
+const BP_PER = { bp: 1, pt: 72 / 72.27, mm: 72 / 25.4, cm: 72 / 2.54, in: 72, pc: 12 * 72 / 72.27, dd: 1238 / 1157 * 72 / 72.27, cc: 12 * 1238 / 1157 * 72 / 72.27 };
+const toBp = len => { const m = /^\s*(-?[\d.]+)\s*([a-z]{2})\s*$/.exec(len || ""); return m && BP_PER[m[2]] ? parseFloat(m[1]) * BP_PER[m[2]] : NaN; };
+const within = (b, a) => { for (let p = b; p; p = p.parent) if (p === a) return true; return false; };
+
+// Hovering shows the block under the pointer, with handles to move it (and its list), or resize a picture.
+function showHud(v, p) {
+  if (!v.layer || dragging) return;
+  const margin = 46 / v.scale;
+  const hits = v.blocks.filter(({ r }) => p[0] >= r[0] - margin && p[0] <= r[2] + 4 && p[1] >= r[1] - 3 && p[1] <= r[3] + 3)
+    .sort((x, y) => (x.r[2] - x.r[0]) * (x.r[3] - x.r[1]) - (y.r[2] - y.r[0]) * (y.r[3] - y.r[1]));
+  const hit = hits[0], pic = v.pictures.find(({ r }) => p[0] >= r[0] - 4 && p[0] <= r[2] + 8 && p[1] >= r[1] - 4 && p[1] <= r[3] + 8);
+  const key = (hit ? `${hit.b.file}:${hit.b.from}` : "") + "|" + (pic ? pic.r.join() : "");
+  if (v.hud.dataset.key === key) return;
+  v.hud.dataset.key = key;
+  v.hud.innerHTML = "";
+  const box = (cls, r, title) => {
+    const el = document.createElement("div");
+    el.className = cls; if (title) el.title = title;
+    Object.assign(el.style, { left: r[0] * v.scale + "px", top: r[1] * v.scale + "px", width: (r[2] - r[0]) * v.scale + "px", height: (r[3] - r[1]) * v.scale + "px" });
+    v.hud.append(el);
+    return el;
+  };
+  if (hit) {
+    // A list item can be moved, and so can the outermost block it's in; anything else moves its outermost block.
+    let top = hit.b;
+    while (top.parent) top = top.parent;
+    const outer = v.blocks.find(x => x.b === top) || hit, chain = hit.b.kind === "item" && outer !== hit ? [hit, outer] : [outer];
+    box("outline" + (chain[0].b.pin ? " pinned" : ""), [chain[0].r[0] - 2, chain[0].r[1] - 2, chain[0].r[2] + 2, chain[0].r[3] + 2]);
+    chain.forEach((h, k) => {
+      const what = h.b.pin ? "this pinned block" : h.b.kind === "item" ? "this item" : h.b.children ? "the list" : h.b.kind === "head" ? "this heading" : "this block";
+      const g = box("grip", [h.r[0] - (20 + k * 16) / v.scale, h.r[1], h.r[0] - (6 + k * 16) / v.scale, h.r[1] + 18 / v.scale],
+        h.b.pin ? `Drag to move ${what} on the page` : `Drag to move ${what} in the text. Hold Shift as you drop to pin it at that spot.`);
+      g.addEventListener("pointerdown", e => startMove(e, v, h));
+    });
+  }
+  if (pic) {
+    box("outline picture", pic.r);
+    const c = box("corner", [pic.r[2] - 5 / v.scale, pic.r[3] - 5 / v.scale, pic.r[2] + 5 / v.scale, pic.r[3] + 5 / v.scale], "Drag to resize the picture");
+    c.addEventListener("pointerdown", e => startResize(e, v, pic));
+  }
+}
+
+// Changes on the page need the PDF to match the LaTeX, and no AI edit going on.
+function pageReady() {
+  if (busy && !pageCompiling) { note("Wait until the current job has finished.", "error"); return false; }
+  if ([...docs].some(([p, d]) => d.dirty && !pageTouched.has(p))) { note("Recompile first (Ctrl+S), so the PDF matches your latest text.", "error"); return false; }
+  if (status.compile && status.compile.ok === false) { note("Fix the compile error first (or press Ctrl+Z to undo the last change on the page).", "error"); return false; }
+  return true;
+}
+function pageChanged(paths) {
+  pageUndo.push(paths.map(path => ({ path, size: docs.get(path).doc.historySize().undo })));
+  if (pageUndo.length > 100) pageUndo.shift();
+  paths.forEach(p => pageTouched.add(p));
+  pageRecompileSoon();
+}
+async function pageRecompileSoon() {
+  if (busy) { pageRecompile = true; return; }
+  pageRecompile = false; pageCompiling = true;
+  try { pageTouched.clear(); await saveAndCompile(); } finally { pageCompiling = false; }
+  if (pageRecompile) pageRecompileSoon();
+}
+function undoPage() {
+  const last = pageUndo[pageUndo.length - 1];
+  if (!last) return note("Nothing changed on the page to undo.", "info");
+  if (last.some(({ path, size }) => docs.get(path)?.doc.historySize().undo !== size))
+    return note("That file has changed since in the editor: undo there instead.", "error");
+  pageUndo.pop();
+  for (const { path } of last) { docs.get(path).doc.undo(); pageTouched.add(path); }
+  pageRecompileSoon();
+}
+
+// Replace a file's lines in one step (one undo), changing only the lines that differ.
+function setLines(path, lines) {
+  const doc = docs.get(path).doc, old = doc.getValue().split("\n");
+  let p = 0, s = 0;
+  while (p < old.length && p < lines.length && old[p] === lines[p]) p++;
+  while (s < old.length - p && s < lines.length - p && old[old.length - 1 - s] === lines[lines.length - 1 - s]) s++;
+  if (p === old.length && p === lines.length) return false;
+  const mid = lines.slice(p, lines.length - s);
+  if (s > 0) doc.replaceRange(mid.map(l => l + "\n").join(""), { line: p, ch: 0 }, { line: old.length - s, ch: 0 }, "page");
+  else doc.replaceRange((p > 0 && mid.length ? "\n" : "") + mid.join("\n"), p > 0 ? { line: p - 1, ch: old[p - 1].length } : { line: 0, ch: 0 },
+    { line: old.length - 1, ch: old[old.length - 1].length }, "page");
+  return true;
+}
+// Move lines a..b to before line `at`, keeping one blank line between blocks (`gap`).
+function movedLines(lines, a, b, at, gap) {
+  const block = lines.slice(a, b + 1), rest = lines.slice(0, a).concat(lines.slice(b + 1));
+  let pos = at > b ? at - block.length : at;
+  if (gap && a > 0 && a < rest.length && !rest[a - 1].trim() && !rest[a].trim()) { rest.splice(a, 1); if (pos > a) pos--; }
+  if (gap && pos > 0 && rest[pos - 1].trim()) block.unshift("");
+  if (gap && pos < rest.length && rest[pos].trim()) block.push("");
+  rest.splice(pos, 0, ...block);
+  return rest;
+}
+function withPackage(lines, name, opts = "") {
+  if (lines.some(l => new RegExp(`^[^%]*\\\\usepackage\\s*(\\[[^\\]]*\\])?\\s*\\{[^}]*\\b${name}\\b`).test(l))) return false;
+  const k = lines.findIndex(l => /^\s*\\begin\{document\}/.test(l));
+  if (k < 0) return false;
+  lines.splice(k, 0, `\\usepackage${opts ? `[${opts}]` : ""}{${name}}`);
+  return true;
+}
+// Add packages to the main file's preamble; returns the files changed.
+async function needPackages(changed, pkgs) {
+  await loadDoc(mainFile);
+  const lines = docs.get(mainFile).doc.getValue().split("\n");
+  let added = false;
+  for (const [name, opts] of pkgs) added = withPackage(lines, name, opts) || added;
+  if (added && setLines(mainFile, lines) && !changed.includes(mainFile)) changed.push(mainFile);
+  return changed;
+}
+
+// --- dragging --------------------------------------------------------------------------------------------
+let dragging = null;
+function dropSpot(tv, p, isAllowed) {
+  let best = null;
+  for (const { b, r } of tv.blocks) {
+    if (!isAllowed(b)) continue;
+    for (const [where, y] of [["before", r[1]], ["after", r[3]]]) {
+      const dx = Math.max(r[0] - p[0], p[0] - r[2], 0), d = Math.abs(p[1] - y) + dx;
+      if (!best || d < best.d) best = { d, b, r, where, y };
+    }
+  }
+  return best;
+}
+function dragUI() {
+  const ghost = document.createElement("div"), line = document.createElement("div");
+  ghost.className = "dragGhost"; line.className = "dropLine";
+  document.body.append(ghost, line);
+  return { ghost, line, remove() { ghost.remove(); line.remove(); } };
+}
+function autoScroll(e) {
+  const vr = $("#viewer").getBoundingClientRect();
+  if (e.clientY < vr.top + 40) $("#viewer").scrollTop -= 14;
+  else if (e.clientY > vr.bottom - 40) $("#viewer").scrollTop += 14;
+}
+// Follow the pointer until it's released; Esc cancels. Calls move(e) then done(e) or nothing.
+function follow(e, move, done) {
+  e.preventDefault(); e.stopPropagation();
+  const stop = () => { removeEventListener("pointermove", onMove); removeEventListener("pointerup", onUp); removeEventListener("keydown", onKey, true); dragging = null; };
+  const onMove = ev => { autoScroll(ev); move(ev); };
+  const onUp = ev => { stop(); done(ev); };
+  const onKey = ev => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); stop(); done(null); } };
+  addEventListener("pointermove", onMove); addEventListener("pointerup", onUp); addEventListener("keydown", onKey, true);
+  dragging = true;
+  move(e);
+}
+
+const fresh = b => blocksOf(b.file).includes(b);
+const notFresh = () => note("The page is still catching up with the last change: try again when it has recompiled.", "info");
+function startMove(e, v, { b, r }) {
+  if (e.button !== 0) return;
+  if (pageEdit) { e.preventDefault(); return finishPageEdit(true); }
+  if (!pageReady()) return;
+  if (!fresh(b)) { e.preventDefault(); return notFresh(); }
+  const p0 = toPdf(v, e), off = [p0[0] - r[0], p0[1] - r[1]], ui = dragUI();
+  const at = b.pin?.star && [toBp(b.pin.x), toBp(b.pin.y)];
+  let spot = null;
+  follow(e, ev => {
+    const tv = viewAt(ev.clientX, ev.clientY);
+    spot = null; ui.line.style.display = "none";
+    if (!tv) return;
+    const p = toPdf(tv, ev), pin = b.pin || ev.shiftKey || ev.altKey;
+    Object.assign(ui.ghost.style, { left: ev.clientX - off[0] * tv.scale + "px", top: ev.clientY - off[1] * tv.scale + "px",
+      width: (r[2] - r[0]) * tv.scale + "px", height: (r[3] - r[1]) * tv.scale + "px" });
+    ui.ghost.classList.toggle("pin", !!pin);
+    if (pin) { spot = at && !isNaN(at[0] + at[1]) ? { pin: true, v: tv, x: at[0] + p[0] - p0[0], y: at[1] + p[1] - p0[1] } : { pin: true, v: tv, x: p[0] - off[0], y: p[1] - off[1] }; return; }
+    const s = dropSpot(tv, p, c => c.file === b.file && c.parent === b.parent && !within(c, b) && !c.pin);
+    if (!s) return;
+    spot = s;
+    const cr = clientRect(tv, [s.r[0], s.y, s.r[2], s.y]);
+    Object.assign(ui.line.style, { display: "block", left: cr[0] + "px", top: cr[1] + (s.where === "before" ? -3 : 2) + "px", width: cr[2] - cr[0] + "px" });
+  }, ev => {
+    ui.remove();
+    if (!ev || !spot) return;
+    if (!fresh(b) || (spot.b && !fresh(spot.b))) return notFresh();
+    if (spot.pin) pinBlock(b, r, spot);
+    else moveBlock(b, spot);
+  });
+}
+
+function moveBlock(b, s) {
+  const at = s.where === "before" ? s.b.from : s.b.to + 1;
+  if (at >= b.from && at <= b.to + 1) return;
+  const lines = docs.get(b.file).doc.getValue().split("\n");
+  if (setLines(b.file, movedLines(lines, b.from, b.to, at, b.kind !== "item"))) pageChanged([b.file]);
+}
+
+// Pin a block at a spot on a page: it goes in a textblock* (textpos), placed from the page's top left.
+async function pinBlock(b, r, s) {
+  if (b.kind === "item") return note("A list item can't be pinned on its own: pin the whole list (the outer handle).", "error");
+  if (b.kind === "env" && FLOAT_ENV.test(b.env))
+    return note(`A ${b.env.replace("*", "")} floats to where LaTeX puts it, so it can't be pinned. Pin the picture itself: put it in its own block (or drop the picture file with Shift held).`, "error");
+  await nearReady(s.v);
+  if (!fresh(b)) return notFresh();
+  const lines = docs.get(b.file).doc.getValue().split("\n");
+  const x = fmt(Math.max(0, s.x)), y = fmt(Math.max(0, s.y));
+  let from = b.from, to = b.to;
+  if (b.pin) {
+    lines[from] = lines[from].replace(/\\begin\{textblock\*?\}\{[^}]*\}\s*\([^)]*\)/,
+      `\\begin{textblock*}{${b.pin.star ? b.pin.w : fmt(r[2] - r[0]) + "bp"}}(${x}bp,${y}bp)`);
+  } else {
+    if (/^\s*\\includegraphics/.test(lines[from])) lines[from] = lines[from].replace(/\\includegraphics/, "\\noindent\\includegraphics");
+    lines.splice(to + 1, 0, "\\end{textblock*}");
+    lines.splice(from, 0, `\\begin{textblock*}{${fmt(r[2] - r[0])}bp}(${x}bp,${y}bp)`);
+    to += 2;
+  }
+  let out = lines;
+  if (!startsOn(b, s.v)) {
+    // It's typeset where its LaTeX is, so for another page that moves to where that page's text is.
+    const a = pinAnchor(s.v, c => c.file === b.file && !c.parent && c !== b && !c.pin);
+    if (a) out = movedLines(lines, from, to, a.at + (!b.pin && a.at > b.to ? 2 : 0), true);
+  }
+  setLines(b.file, out);
+  pageChanged(await needPackages([b.file], [["textpos", "absolute,overlay"]]));
+}
+const nearReady = v => Promise.all(views.filter(w => Math.abs(w.num - v.num) <= 1).map(w => buildDesign(w)));
+const onPage = (w, b) => (w?.blocks || []).some(x => x.b === b);
+const startsOn = (b, v) => onPage(v, b) && !onPage(views.find(w => w.num === v.num - 1), b);
+// Where to put a pinned block's LaTeX so that it's typeset on page v: before the second block that starts on that
+// page (no page break can come between two blocks that start on the same page), else after the only one if it
+// ends there too, else before it. (Call nearReady first.)
+function pinAnchor(v, ok) {
+  const next = views.find(w => w.num === v.num + 1);
+  const starts = v.blocks.filter(({ b }) => ok(b) && startsOn(b, v)).sort((x, y) => x.r[1] - y.r[1]);
+  if (starts.length >= 2) return { file: starts[1].b.file, at: starts[1].b.from };
+  if (starts.length) return { file: starts[0].b.file, at: onPage(next, starts[0].b) ? starts[0].b.from : starts[0].b.to + 1 };
+  return null;
+}
+
+// Resize a picture by its corner, keeping its shape.
+function startResize(e, v, pic) {
+  if (e.button !== 0) return;
+  if (pageEdit) { e.preventDefault(); return finishPageEdit(true); }
+  if (!pageReady()) return;
+  if (docs.get(pic.file)?.doc.changeGeneration() !== pic.gen) { e.preventDefault(); return notFresh(); }
+  const r = pic.r, ratio = (r[3] - r[1]) / (r[2] - r[0]), ui = dragUI();
+  let w = r[2] - r[0];
+  follow(e, ev => {
+    const p = toPdf(v, ev);
+    w = Math.max(12, Math.max(p[0] - r[0], (p[1] - r[1]) / ratio));
+    const cr = clientRect(v, [r[0], r[1], r[0] + w, r[1] + w * ratio]);
+    Object.assign(ui.ghost.style, { left: cr[0] + "px", top: cr[1] + "px", width: cr[2] - cr[0] + "px", height: cr[3] - cr[1] + "px" });
+  }, ev => { ui.remove(); if (ev) resizePicture(v, pic, w); });
+}
+function resizePicture(v, pic, w) {
+  const lines = docs.get(pic.file).doc.getValue().split("\n"), k = pic.line - 1;
+  const m = /\\includegraphics\s*(\[([^\]]*)\])?\s*\{/.exec(lines[k] || "");
+  if (!m) return note("Couldn't find that picture's \\includegraphics line.", "error");
+  const opts = (m[2] || "").split(",").map(o => o.trim()).filter(o => o && !/^(width|height|scale|totalheight)\s*=/.test(o));
+  const relative = /\\(linewidth|textwidth|columnwidth)/.test(m[2] || "");
+  const pin = blocksOf(pic.file).find(b => b.pin?.star && b.from < k && b.to > k);
+  if (pin && relative && /=\s*\\linewidth/.test(m[2])) {
+    lines[pin.from] = lines[pin.from].replace(/(\\begin\{textblock\*\}\{)[^}]*\}/, `$1${fmt(w)}bp}`);
+  } else {
+    // A width given relative to the text keeps being relative; otherwise centimetres.
+    const tw = textWidth(v);
+    opts.unshift(relative && tw ? `width=${(w / tw).toFixed(2)}\\linewidth` : `width=${(w / 72 * 2.54).toFixed(2)}cm`);
+    lines[k] = lines[k].slice(0, m.index) + `\\includegraphics[${opts.join(",")}]{` + lines[k].slice(m.index + m[0].length);
+  }
+  if (setLines(pic.file, lines)) pageChanged([pic.file]);
+}
+function textWidth(v) {     // the most common width of a printed line on the page
+  const count = new Map();
+  for (const [, , , , w] of syncBoxes.get(v.num) || []) if (w > 100) count.set(w, (count.get(w) || 0) + 1);
+  return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] || 0;
+}
+
+// Drop a picture file on the page: it goes where it's dropped in the text, or pinned there with Shift.
+function fileDragOver(e) {
+  if (tool !== "design" || ![...e.dataTransfer.types].includes("Files")) return;
+  e.preventDefault();
+  const tv = viewAt(e.clientX, e.clientY);
+  fileDrop.ui ||= dragUI();
+  const { ghost, line } = fileDrop.ui;
+  line.style.display = ghost.style.display = "none";
+  fileDrop.spot = null;
+  if (!tv?.layer) return;
+  const p = toPdf(tv, e);
+  if (e.shiftKey || e.altKey) {
+    fileDrop.spot = { pin: true, v: tv, x: p[0], y: p[1] };
+    Object.assign(ghost.style, { display: "block", left: e.clientX + "px", top: e.clientY + "px", width: 4 / 2.54 * 72 * tv.scale + "px", height: 3 / 2.54 * 72 * tv.scale + "px" });
+    ghost.classList.add("pin");
+    return;
+  }
+  const s = dropSpot(tv, p, c => !c.parent && !c.pin);
+  if (!s) return;
+  fileDrop.spot = { ...s, v: tv };
+  const cr = clientRect(tv, [s.r[0], s.y, s.r[2], s.y]);
+  Object.assign(line.style, { display: "block", left: cr[0] + "px", top: cr[1] + (s.where === "before" ? -3 : 2) + "px", width: cr[2] - cr[0] + "px" });
+}
+const fileDrop = { ui: null, spot: null };
+function fileDragEnd() { fileDrop.ui?.remove(); fileDrop.ui = null; }
+async function fileDropped(e) {
+  if (tool !== "design" || ![...e.dataTransfer.types].includes("Files")) return;
+  e.preventDefault();
+  const spot = fileDrop.spot;
+  fileDragEnd();
+  const file = [...e.dataTransfer.files].find(f => /\.(png|jpe?g|pdf|eps)$/i.test(f.name));
+  if (!file) return note("Drop a picture file (PNG, JPG or PDF) to add it to the page.", "error");
+  if (!spot || !pageReady()) return;
+  if (spot.b && !fresh(spot.b)) return notFresh();
+  const dir = dirname(mainFile), dot = file.name.lastIndexOf(".");
+  const stem = file.name.slice(0, dot).replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "picture", ext = file.name.slice(dot).toLowerCase();
+  const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
+  const taken = new Set(treeData.files.map(f => f.path.toLowerCase())), pathOf = n => ((dir ? dir + "/" : "") + n).toLowerCase();
+  let name = stem + ext;
+  for (let k = 2; taken.has(pathOf(name)) && k < 1000; k++) name = `${stem}-${k}${ext}`;
+  for (let k = 2; ; k++) {
+    try { await api("/api/files/upload", { body: { path: (dir ? dir + "/" : "") + name, data } }); break; }
+    catch (err) { if (err.status !== 409 || k > 50) return note(`Couldn't add ${file.name}: ${err.message}`, "error"); name = `${stem}-${k}${ext}`; }
+  }
+  refreshTree().catch(() => {});
+  let anchor, block;
+  if (spot.pin) {
+    await nearReady(spot.v);
+    anchor = pinAnchor(spot.v, c => !c.parent && !c.pin);
+    block = [`\\begin{textblock*}{4cm}(${fmt(spot.x)}bp,${fmt(spot.y)}bp)`, `\\noindent\\includegraphics[width=\\linewidth]{${name}}`, "\\end{textblock*}"];
+  } else {
+    anchor = { file: spot.b.file, at: spot.where === "before" ? spot.b.from : spot.b.to + 1 };
+    block = ["\\begin{center}", `  \\includegraphics[width=0.5\\linewidth]{${name}}`, "\\end{center}"];
+  }
+  const path = anchor?.file || mainFile;
+  await loadDoc(path);
+  const lines = docs.get(path).doc.getValue().split("\n");
+  let at = anchor ? anchor.at : lines.findIndex(l => /^\s*\\end\{document\}/.test(l));
+  if (at < 0) at = lines.length;
+  lines.splice(at, 0, ...block);
+  setLines(path, movedLines(lines, at, at + block.length - 1, at, true));
+  pageChanged(await needPackages([path], spot.pin ? [["graphicx"], ["textpos", "absolute,overlay"]] : [["graphicx"]]));
+}
+
+// --- typing on the page ----------------------------------------------------------------------------------
+function spanPoint(v, span) {      // where the caret is, in PDF points (for finding the words again)
+  const sel = getSelection();
+  let r = sel.rangeCount && span.contains(sel.anchorNode) ? sel.getRangeAt(0).getBoundingClientRect() : null;
+  if (!r || (!r.width && !r.height && !r.left)) r = span.getBoundingClientRect();
+  const w = v.wrap.getBoundingClientRect();
+  return { page: v.num, x: (r.left - w.left) / v.scale, y: (r.top + r.height / 2 - w.top) / v.scale };
+}
+async function beginPageEdit(v, span) {
+  if (pageEdit?.span === span) return;
+  if (pageEdit) await finishPageEdit(true);
+  if (!pageReady()) { span.blur(); return; }
+  const ed = pageEdit = { v, span, committed: span.textContent, timer: 0, where: null };
+  span.classList.add("editing");
+  dressSpan(span, true);
+  const c = spanPoint(v, span), r = span.getBoundingClientRect(), w = v.wrap.getBoundingClientRect();
+  try {
+    ed.where = await api(`/api/sync/edit?page=${v.num}&x=${fmt((r.left + r.width / 2 - w.left) / v.scale)}&y=${fmt(c.y)}`);
+    if (pageEdit === ed) gotoSource(ed.where.file, ed.where.line, { focus: false }).catch(() => {});
+  } catch (e) { if (pageEdit === ed) note("Couldn't find these words in the LaTeX: " + e.message, "error"); }
+}
+async function commitPageEdit(ed = pageEdit) {
+  if (!ed) return true;
+  clearTimeout(ed.timer);
+  const now = ed.span ? ed.span.textContent : ed.text;
+  if (now === ed.committed) return true;
+  if (!ed.where) return false;
+  if (!isText(ed.where.file)) { note(`These words come from ${ed.where.file}, which can't be edited here.`, "error"); return false; }
+  if (busy && !pageCompiling) { ed.timer = setTimeout(() => commitPageEdit(ed), 1000); return false; }
+  const was = ed.committed;
+  let a = 0, q = 0;
+  while (a < was.length && a < now.length && was[a] === now[a]) a++;
+  while (q < was.length - a && q < now.length - a && was[was.length - 1 - q] === now[now.length - 1 - q]) q++;
+  const d = await loadDoc(ed.where.file);
+  const at = locatePrinted(d.doc, ed.where.line, was, a, was.length - q);
+  if (!at) {
+    note("That change goes through LaTeX commands (or the words weren't found), so it can't be made on the page. Change it in Edit text (T) or the editor.", "error");
+    if (ed.span) ed.span.textContent = was;
+    return false;
+  }
+  ed.committed = now;
+  d.doc.replaceRange(at.pre + texEscape(now.slice(a, now.length - q)), d.doc.posFromIndex(at.from), d.doc.posFromIndex(at.to), "page");
+  if (currentFile === ed.where.file) { const pos = d.doc.posFromIndex(at.from); cm.scrollIntoView(pos, 80); }
+  if (ed.span && pageEdit === ed) ed.reopen = spanPoint(ed.v, ed.span);
+  pageChanged([ed.where.file]);
+  return true;
+}
+async function finishPageEdit(commit) {
+  const ed = pageEdit;
+  if (!ed) return;
+  pageEdit = null;
+  clearTimeout(ed.timer);
+  if (ed.span) {
+    if (!commit) ed.span.textContent = ed.committed;
+    ed.text = ed.span.textContent;
+    ed.span.classList.remove("editing"); dressSpan(ed.span, false);
+    if (document.activeElement === ed.span) ed.span.blur();
+  }
+  if (commit) await commitPageEdit(ed);
+  if (pageRenderHeld) { pageRenderHeld = false; renderAll(); }
+}
+// After a recompile, carry on typing at the same place on the new page.
+function reopenPageEdit(v) {
+  const ed = pageEdit, at = ed.reopen;
+  ed.reopen = null;
+  const w = v.wrap.getBoundingClientRect(), cx = w.left + at.x * v.scale, cy = w.top + at.y * v.scale;
+  let best = null, bd = Infinity;
+  for (const s of v.layer.querySelectorAll("span.words")) {
+    const r = s.getBoundingClientRect();
+    const d = Math.max(r.left - cx, cx - r.right, 0) + 3 * Math.max(r.top - cy, cy - r.bottom, 0);
+    if (d < bd) { bd = d; best = s; }
+  }
+  if (!best || bd > 20) { pageEdit = null; return; }
+  Object.assign(ed, { v, span: best, committed: best.textContent });
+  best.classList.add("editing"); dressSpan(best, true);
+  best.focus();
+  const pos = document.caretPositionFromPoint?.(cx, cy), rg = pos ? null : document.caretRangeFromPoint?.(cx, cy);
+  const node = pos ? pos.offsetNode : rg?.startContainer, off = pos ? pos.offset : rg?.startOffset;
+  if (node && best.contains(node)) getSelection().collapse(node, off);
+}
+
+function attachDesign(container) {
+  container.addEventListener("focusin", e => {
+    const span = e.target.closest?.(".design span.words");
+    const v = span && views.find(v => v.layer?.contains(span));
+    if (v) beginPageEdit(v, span);
+  });
+  container.addEventListener("focusout", e => {
+    if (pageEdit && e.target === pageEdit.span && !e.target.contains(e.relatedTarget)) finishPageEdit(true);
+  });
+  container.addEventListener("input", e => {
+    const ed = pageEdit;
+    if (!ed || e.target !== ed.span) return;
+    if (/\n/.test(ed.span.textContent)) ed.span.textContent = ed.span.textContent.replace(/\n/g, " ");
+    clearTimeout(ed.timer);
+    ed.timer = setTimeout(() => commitPageEdit(ed), 1200);
+  });
+  container.addEventListener("keydown", e => {
+    if (!pageEdit || e.target !== pageEdit.span) return;
+    e.stopPropagation();
+    if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); finishPageEdit(true); }
+    else if (e.key === "Escape") { e.preventDefault(); finishPageEdit(false); }
+    else if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); commitPageEdit(); }
+  });
+  container.addEventListener("paste", e => {
+    if (!pageEdit || e.target.closest?.("span.words") !== pageEdit.span) return;
+    e.preventDefault();
+    document.execCommand("insertText", false, (e.clipboardData.getData("text/plain") || "").replace(/\s+/g, " "));
+  });
+  container.addEventListener("drop", e => { if (e.target.closest?.("span.words") && ![...e.dataTransfer.types].includes("Files")) e.preventDefault(); });
+  container.addEventListener("pointermove", e => {
+    const v = views.find(v => v.layer && v.wrap.contains(e.target));
+    if (v && !e.buttons && !e.target.closest(".hud")) showHud(v, toPdf(v, e));   // not while on a handle
+  });
+}
+
 // -------------------------------------------------------------- comments ----
 function renderPins() {
   document.querySelectorAll(".pin").forEach(p => p.remove());
@@ -1505,11 +2355,17 @@ $("#editor textarea").addEventListener("keydown", e => {
 });
 
 // ----------------------------------------------------------------- tools ----
-const TOOLS = { select: "toolSelect", text: "toolText", pencil: "toolPencil", comment: "toolComment", eraser: "toolEraser" };
+const TOOLS = { select: "toolSelect", text: "toolText", design: "toolPage", pencil: "toolPencil", comment: "toolComment", eraser: "toolEraser" };
 function setTool(t) {
+  const was = tool;
   tool = t; document.body.dataset.tool = t;
   if (t !== "text" && t !== "select") closeTextEdit();
   for (const [name, id] of Object.entries(TOOLS)) $("#" + id).classList.toggle("active", name === t);
+  if (t === "design" && was !== "design") {
+    watchDesign();
+    note("Edit page: click words and type. Hover a block for its handle: drag to move it, hold Shift as you drop to pin it. Ctrl+Z undoes.", "info");
+  }
+  if (t !== "design" && was === "design") dropDesign();
 }
 for (const [name, id] of Object.entries(TOOLS)) $("#" + id).onclick = () => setTool(name);
 
@@ -1536,12 +2392,13 @@ $("#zoomOut").onclick = () => { zoom = Math.max(0.4, zoom - 0.15); store.set("zo
 // Tool shortcuts only when focus is outside the editor and text boxes.
 document.addEventListener("keydown", e => {
   if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); saveAndCompile(); return; }
-  if (e.target.closest(".CodeMirror") || ["TEXTAREA", "INPUT", "SELECT"].includes(e.target.tagName)) return;
-  if ((e.ctrlKey || e.metaKey) && e.key === "z") { e.preventDefault(); undoMark(); }
+  if (e.target.closest(".CodeMirror") || ["TEXTAREA", "INPUT", "SELECT"].includes(e.target.tagName) || e.target.isContentEditable) return;
+  if ((e.ctrlKey || e.metaKey) && e.key === "z") { e.preventDefault(); if (tool === "design") undoPage(); else undoMark(); }
   else if (e.key === "o" && !$("#viewOriginal").hidden) setView(!viewOriginal);
   else if (viewOriginal) return;                     // the imported PDF is for looking at only
   else if (e.key === "s") setTool("select");
   else if (e.key === "t") setTool("text");
+  else if (e.key === "d") setTool("design");
   else if (e.key === "p") setTool("pencil");
   else if (e.key === "c") setTool("comment");
   else if (e.key === "e") setTool("eraser");
@@ -2102,6 +2959,7 @@ function setBusy(b) {
   cm.setOption("readOnly", b);
   cm.getWrapperElement().classList.toggle("CodeMirror-readonly", b);
   if (!b) refreshStatus().then(s => { if (s) pdfMtime = s.pdfMtime; }).catch(() => {});
+  if (!b && pageRecompile && !pageCompiling) setTimeout(pageRecompileSoon, 0);
 }
 
 // ------------------------------------------------------- compile / save ----

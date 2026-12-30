@@ -180,6 +180,13 @@ def main():
     hit = app.synctex_lookup(box["page"], box["x"] + 20, box["y"] + box["h"] / 2)
     assert hit and hit[0] == "main.tex" and abs(hit[1] - line) <= 1, hit
     print("line", line, "->", box, "->", hit)
+    # Read straight from the SyncTeX file (Edit page, and installs without the synctex program)
+    boxes = app.synctex_map().get(box["page"], [])
+    mine = [b for b in boxes if b[0] == "main.tex" and b[1] == line]
+    assert mine and abs(mine[0][2] - box["x"]) < 2 and abs(mine[0][3] - box["y"]) < 4, (mine, box)
+    here = app.synctex_edit_here(box["page"], box["x"] + 20, box["y"] + box["h"] / 2)
+    assert here and here[0] == "main.tex" and abs(here[1] - line) <= 1, here
+    print(len(boxes), "boxes on the page; read here:", here)
 
     step("PDF import: the text layer (pdf.js under Node.js), then the analysis")
     text_json = tmp / "text.json"

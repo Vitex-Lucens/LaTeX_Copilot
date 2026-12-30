@@ -20,6 +20,7 @@ import argparse
 import atexit
 import base64
 import difflib
+import gzip
 import hashlib
 import hmac
 import json
@@ -518,11 +519,11 @@ def synctex_lookup(page: int, x: float, y: float) -> tuple[str, int] | None:
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
         ).stdout
     except Exception:
-        return None
+        return synctex_edit_here(page, x, y)
     inp = re.search(r"^Input:(.*)$", out, re.M)
     line = re.search(r"^Line:(-?\d+)$", out, re.M)
     if not inp or not line or int(line.group(1)) <= 0:
-        return None
+        return synctex_edit_here(page, x, y)
     p = Path(inp.group(1))
     if not p.is_absolute():
         p = S.tex.parent / p
@@ -538,7 +539,7 @@ def synctex_view(relpath: str, line: int) -> dict | None:
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
         ).stdout
     except Exception:
-        return None
+        return synctex_view_here(relpath, line)
     boxes, cur = [], {}
     for ln in out.splitlines():
         if ":" not in ln:
@@ -554,7 +555,7 @@ def synctex_view(relpath: str, line: int) -> dict | None:
         boxes.append(cur)
     boxes = [b for b in boxes if {"h", "v", "W", "H"} <= b.keys()]
     if not boxes:
-        return None
+        return synctex_view_here(relpath, line)
     page = boxes[0]["page"]
     same = [b for b in boxes if b["page"] == page]
     x0 = min(b["h"] for b in same)
@@ -562,6 +563,125 @@ def synctex_view(relpath: str, line: int) -> dict | None:
     y0 = min(b["v"] - b["H"] for b in same)
     y1 = max(b["v"] for b in same)
     return {"page": page, "x": x0, "y": y0, "w": max(x1 - x0, 20), "h": max(y1 - y0, 10)}
+
+
+SP_PER_BP = 65781.76
+SYNC_RECORD = re.compile(r"^([\[(vhxkg$])(\d+),(\d+)(?:,-?\d+)?:(-?\d+),(-?\d+)(?::(-?\d+),(-?\d+),(-?\d+))?")
+SYNC_MAP = {"key": None, "pages": {}}
+SYNC_MAP_LOCK = threading.Lock()
+
+
+def synctex_map() -> dict[int, list[list]]:
+    """The compiled PDF's SyncTeX file, read here rather than through the synctex program (one call per line would
+    be slow, and Tectonic installs may not have it): {page: [[file, line, x, y, w, h], ...]}, the boxes each source
+    line of the project's files made on that page, in PDF points from the page's top left. A line of text gets the
+    box of each printed line it put words or spaces in; an image or other box counts for the line that made it."""
+    f = S.tex.with_suffix(".synctex.gz")
+    if not f.exists():
+        f = S.tex.with_suffix(".synctex")
+    try:
+        st = f.stat()
+    except OSError:
+        return {}
+    key = (str(f), st.st_mtime_ns, st.st_size)
+    with SYNC_MAP_LOCK:
+        if SYNC_MAP["key"] != key:
+            try:
+                SYNC_MAP["pages"] = read_synctex(f)
+            except (OSError, EOFError, ValueError) as e:
+                slog(f"couldn't read {f.name}: {e}")
+                SYNC_MAP["pages"] = {}
+            SYNC_MAP["key"] = key
+        return SYNC_MAP["pages"]
+
+
+def read_synctex(f: Path) -> dict[int, list[list]]:
+    unit, mag, files = 1.0, 1000.0, {}
+    out: dict[int, set] = {}
+    page, stack = 0, []        # open boxes: [kind, tag, line, x, top, w, h, fits, lines seen inside]
+
+    def bp(n: str) -> float:
+        return int(n) * unit * mag / 1000 / SP_PER_BP
+
+    def add(tag: int, line: int, box: tuple) -> None:
+        if tag in files and line > 0:
+            out.setdefault(page, set()).add((files[tag], line) + tuple(round(v, 1) for v in box))
+
+    def inside(x: float, top: float, w: float, h: float) -> bool:
+        # Boxes in a scaled box (an \includegraphics) keep their unscaled size: those would be far too big.
+        outer = next((b for b in reversed(stack) if b[5] > 0 and b[6] > 0), None)
+        return not outer or (w <= outer[5] + 1 and h <= outer[6] + 1)
+
+    with (gzip.open if f.suffix == ".gz" else open)(f, "rt", encoding="utf-8", errors="replace") as fh:
+        for raw in fh:
+            c = raw[:1]
+            if c in "[(vhxkg$":
+                m = SYNC_RECORD.match(raw)
+                if not m:
+                    continue
+                kind, tag, line = m.group(1), int(m.group(2)), int(m.group(3))
+                x, v = bp(m.group(4)), bp(m.group(5))
+                if kind in "[(":
+                    w, h, d = (bp(m.group(i) or "0") for i in (6, 7, 8))
+                    fits = w > 0 and h + d > 0 and inside(x, v - h, w, h + d)
+                    stack.append([kind, tag, line, x, v - h, w, h + d, fits, set()])
+                elif kind in "vh":                                            # a box with nothing SyncTeX looks into
+                    w, h, d = (bp(m.group(i) or "0") for i in (6, 7, 8))
+                    if w > 0 and h + d > 0 and inside(x, v - h, w, h + d):
+                        add(tag, line, (x, v - h, w, h + d))
+                else:                                                         # a word, space or kern in a line
+                    for b in reversed(stack):
+                        if b[0] != "(":
+                            break
+                        if b[7]:
+                            add(tag, line, tuple(b[3:7]))
+                            b[8].add((tag, line))
+                            break
+            elif c in ")]":
+                if stack:
+                    kind, tag, line, x, top, w, h, fits, seen = stack.pop()
+                    if kind == "(" and fits and seen <= {(tag, line)}:
+                        add(tag, line, (x, top, w, h))
+                    if stack:
+                        stack[-1][8] |= seen
+            elif c == "{":
+                page, stack = int(raw[1:].strip() or 0), []
+            elif raw.startswith("Input:"):
+                _, tag, name = raw.rstrip("\r\n").split(":", 2)
+                p = Path(name) if name else None
+                if p and not p.is_absolute():
+                    p = S.tex.parent / p
+                try:
+                    if p and p.resolve().is_relative_to(S.root) and p.suffix.lower() in TEXT_EXTS:
+                        files[int(tag)] = rel(p)
+                except (OSError, ValueError):
+                    pass
+            elif raw.startswith("Unit:"):
+                unit = float(raw[5:])
+            elif raw.startswith("Magnification:"):
+                mag = float(raw[14:]) or 1000.0
+    return {n: sorted(list(b) for b in boxes) for n, boxes in out.items()}
+
+
+def synctex_edit_here(page: int, x: float, y: float) -> tuple[str, int] | None:
+    """PDF point -> (file, line) from the SyncTeX file itself, for when the synctex program isn't there."""
+    boxes = synctex_map().get(page, [])
+    near = lambda b: max(b[2] - x, x - b[2] - b[4], 0) + max(b[3] - y, y - b[3] - b[5], 0)
+    hits = sorted(boxes, key=lambda b: (near(b), b[4] * b[5], b[1]))
+    return (hits[0][0], hits[0][1]) if hits and near(hits[0]) < 30 else None
+
+
+def synctex_view_here(relpath: str, line: int) -> dict | None:
+    """Source line -> {page, x, y, w, h} from the SyncTeX file itself (the nearest line that made something)."""
+    pages = synctex_map()
+    for ln in [line] + [line + d for k in range(1, 6) for d in (k, -k)]:
+        for page in sorted(pages):
+            same = [b for b in pages[page] if b[0] == relpath and b[1] == ln]
+            if same:
+                x0, y0 = min(b[2] for b in same), min(b[3] for b in same)
+                x1, y1 = max(b[2] + b[4] for b in same), max(b[3] + b[5] for b in same)
+                return {"page": page, "x": x0, "y": y0, "w": max(x1 - x0, 20), "h": max(y1 - y0, 10)}
+    return None
 
 
 def locate(page: int, pts: list[tuple[float, float]]) -> dict[str, tuple[int, int]]:
@@ -1797,6 +1917,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"error": str(e)}, 400)
             return self.send_json(box or {"error": "No PDF location for that line (is it part of the document, and compiled?)"},
                                   200 if box else 404)
+        if path == "/api/sync/boxes":
+            try:
+                page = int(q["page"])
+            except (KeyError, ValueError) as e:
+                return self.send_json({"error": str(e)}, 400)
+            pages = synctex_map()
+            if not pages:
+                return self.send_json({"error": "No SyncTeX file: recompile first"}, 404)
+            return self.send_json({"page": page, "boxes": pages.get(page, [])})
         if path == "/api/sync/edit":
             try:
                 r = synctex_lookup(int(q["page"]), float(q["x"]), float(q["y"]))

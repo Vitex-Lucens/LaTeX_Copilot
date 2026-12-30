@@ -64,9 +64,19 @@ Latex-Copilot finds the main document (the file with `\documentclass`) by itself
 |---|---|
 | **Project files** (left) | Open files in tabs. Create files and folders, upload or drag in images, rename, delete. **★** makes a file the *main* document. Deleted files go to `~/.cache/latex-copilot/trash`, so you can get them back. |
 | **Editor** | LaTeX highlighting, with separate undo per tab. **Ctrl+S** saves everything and recompiles. **Ctrl+F** finds text. **Ctrl+Enter** shows the cursor's line in the PDF. |
-| **PDF** | **Select** tool: click any text to jump to its source line, in whichever file it lives. **Edit text** (or double-click with Select): change a paragraph's LaTeX in a box on the page; it saves and recompiles. **Pencil** and **Comment**: mark up the page for Claude. **Eraser** removes marks. Zoom with **−/+**. |
+| **PDF** | **Select** tool: click any text to jump to its source line, in whichever file it lives. **Edit text** (or double-click with Select): change a paragraph's LaTeX in a box on the page; it saves and recompiles. **Edit page**: see below. **Pencil** and **Comment**: mark up the page for Claude. **Eraser** removes marks. Zoom with **−/+**. |
 | **Claude** (right) | The chip next to "Claude" shows whether you're connected; click it to sign in or to see the account. Ask questions ("is the notation in chapter 2 consistent?") or ask for edits ("shorten the abstract", "split the results into its own file"). Your pencil marks and comments are sent with your next message. With **Include position** ticked, Claude also sees your current file, line and any selected text. Its steps fold into one line, so the answers stand out. Claude's edits are highlighted in green, the PDF recompiles, and **Undo AI edit** reverts the last one. **Stop** interrupts Claude; **New chat** starts a fresh conversation. Under the message box, pick the **model** (Opus writes best, Sonnet costs about half as much, Haiku is much cheaper and fine for small fixes) and the **effort** (low = quicker and cheaper). |
 | **Layout** | Drag the thin bars between panes to resize them (double-click a bar to reset). The buttons at the far left and right hide the file tree and the chat. Choose Light, Dark or Auto theme; the **◐** button switches the PDF to a dark blue-green reading mode. |
+
+### Edit on the page
+
+**Edit page** (key **D**) turns the compiled PDF into the editor, a bit like a design program. The LaTeX changes to match, and the PDF recompiles a moment after you stop.
+
+- **Type on the page:** click words and type. Enter or a click elsewhere finishes; Esc drops what you haven't finished. A change that would cut through LaTeX commands (say, half of an `\emph{…}` and the words after it) isn't made; use **Edit text** for those.
+- **Move things:** hover a paragraph, heading, list, list item or figure, and drag the handle on its left. A line shows where it will go in the text.
+- **Pin anywhere:** hold **Shift** (or Alt) as you drop, to pin the block at that spot on the page, for a logo for instance. Pinned blocks use the `textpos` package, added for you. Drag a pinned block to move it on the page. Figures float, so they can't be pinned; pin the picture itself.
+- **Pictures:** drag a picture's corner to resize it. Drop a picture file on the page to add it there (with Shift, it's pinned).
+- **Ctrl+Z** undoes the last change made on the page.
 
 ### Import a PDF (no LaTeX source needed)
 
@@ -104,7 +114,7 @@ Choose a service, paste your API key, press **Find models**, and save. Its model
 
 The menu next to **Recompile** sets the compiler for the project: pdfLaTeX, XeLaTeX, LuaLaTeX or [Tectonic](https://tectonic-typesetting.github.io). Those you haven't installed are greyed out.
 **Auto** uses what the document asks for in its first lines (`% !TEX program = xelatex`), or else `--engine`.
-LuaLaTeX and Tectonic ask you first, because they let a document change files outside its project. Tectonic downloads the packages a document needs, so it also works without a TeX installation (click-to-source then needs `synctex`).
+LuaLaTeX and Tectonic ask you first, because they let a document change files outside its project. Tectonic downloads the packages a document needs, so it also works without a TeX installation.
 
 ### Options
 
