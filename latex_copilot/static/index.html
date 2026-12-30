@@ -179,6 +179,7 @@
   body[data-tool="pencil"] .overlay { cursor: crosshair; }
   body[data-tool="comment"] .overlay { cursor: copy; }
   body[data-tool="eraser"] .overlay { cursor: not-allowed; }
+  body[data-tool="text"] .overlay { cursor: text; }
   body.busy .overlay { pointer-events: none; }
   .pin { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; background: #2563eb; color: #fff;
          font-size: 12px; font-weight: 700; display: grid; place-items: center; cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,.35); z-index: 2; user-select: none; }
@@ -190,6 +191,11 @@
   #editor textarea { width: 100%; height: 90px; resize: vertical; font: inherit; padding: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
   #editor .row2 { display: flex; gap: 6px; justify-content: flex-end; margin-top: 6px; }
   #editor .hint { color: var(--muted); font-size: 12px; margin-right: auto; align-self: center; }
+  #textEdit { position: fixed; z-index: 10; width: 460px; max-width: calc(100vw - 16px); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.25); display: none; }
+  #textEdit .where { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+  #textEdit textarea { width: 100%; height: 150px; resize: vertical; font: 13px/1.45 ui-monospace, Menlo, Consolas, monospace; padding: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
+  #textEdit .row2 { display: flex; gap: 6px; justify-content: flex-end; margin-top: 6px; }
+  #textEdit .hint { color: var(--muted); font-size: 12px; margin-right: auto; align-self: center; }
 
   /* ---- chat ---- */
   aside { background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
@@ -216,6 +222,9 @@
   .msg.user .bubble a { color: inherit; }
   .note { font-size: 12px; color: var(--muted); }
   .note.tool { font-family: ui-monospace, monospace; }
+  .steps { font-size: 12px; color: var(--muted); }
+  .steps summary { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .steps .note.tool { padding: 2px 0 2px 14px; overflow-wrap: anywhere; }
   .note.ok { color: var(--ok); font-weight: 600; }
   .note.error { color: var(--err); font-family: ui-monospace, monospace; white-space: pre-wrap; }
   .note.cost { align-self: flex-end; font-size: 11px; }
@@ -306,6 +315,7 @@
   <span class="sep"></span>
   <div class="seg" role="group" aria-label="PDF tool">
     <button id="toolSelect" class="active" title="Select: click the PDF to jump to the source (S)"><i data-icon="pointer"></i><span class="lbl">Select</span></button>
+    <button id="toolText" title="Edit text: click a paragraph in the PDF to change its LaTeX there (T). In Select, double-click does the same."><i data-icon="type"></i><span class="lbl">Edit text</span></button>
     <button id="toolPencil" title="Pencil (P)"><i data-icon="pencil"></i><span class="lbl">Pencil</span></button>
     <button id="toolComment" title="Comment (C)"><i data-icon="comment"></i><span class="lbl">Comment</span></button>
     <button id="toolEraser" title="Eraser (E)"><i data-icon="eraser"></i><span class="lbl">Eraser</span></button>
@@ -392,6 +402,16 @@
 </main>
 </div>
 
+<div id="textEdit">
+  <div class="where"></div>
+  <textarea spellcheck="true" aria-label="LaTeX of this paragraph"></textarea>
+  <div class="row2">
+    <span class="hint">Ctrl+Enter to save · Esc to cancel</span>
+    <button data-act="cancel">Cancel</button>
+    <button data-act="save" class="primary">Save and recompile</button>
+  </div>
+</div>
+
 <div id="editor">
   <textarea placeholder="What should change here?"></textarea>
   <div class="row2">
@@ -423,6 +443,7 @@ const ICONS = {
   play: '<path d="M8 5.5v13l10-6.5z"/>',
   locate: '<circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4"/><circle cx="12" cy="12" r="1.2"/>',
   pointer: '<path d="M5.5 4l5.2 15 2.3-6.3 6.3-2.3z"/>',
+  type: '<path d="M5.5 7V5h13v2M12 5v14M9 19h6"/>',
   pencil: '<path d="M4.5 19.5l1-4.5L16 4.5l3.5 3.5L9 18.5z"/><path d="M13.5 7l3.5 3.5"/>',
   comment: '<path d="M4.5 5.5h15v10h-9l-4.5 3.5v-3.5h-1.5z"/>',
   eraser: '<path d="M8.5 19.5h11"/><path d="M5 15.5l9.5-9.5 4.5 4.5-8 8H8z"/><path d="M10 10.5l4.5 4.5"/>',
@@ -1327,6 +1348,7 @@ function attachInput(v) {
     if (e.button !== 0 || viewOriginal) return;
     closeEditor(true);
     const p = toPdf(v, e);
+    if (tool === "text") { editTextAt(v, p); e.preventDefault(); return; }
     if (tool === "select" || e.ctrlKey || e.metaKey) { syncToSource(v, p); e.preventDefault(); return; }
     if (tool === "pencil") {
       current = { id: nextId++, page: v.num, pts: [p] };
@@ -1355,6 +1377,7 @@ function attachInput(v) {
     history.push({ type: "stroke", id: current.id });
     current = null; updateSummary();
   };
+  v.overlay.addEventListener("dblclick", e => { if (tool === "select" && !viewOriginal) editTextAt(v, toPdf(v, e)); });
   v.overlay.addEventListener("pointerup", end);
   v.overlay.addEventListener("pointercancel", end);
 }
@@ -1364,6 +1387,60 @@ function eraseAt(v, [x, y]) {
   strokes = strokes.filter(s => s.page !== v.num || !s.pts.some(([a, b]) => Math.hypot(a - x, b - y) < 6));
   if (strokes.length !== before) { redrawOverlay(v); updateSummary(); }
 }
+
+// ------------------------------------------------------------- edit text ----
+// Click a paragraph in the PDF, change its LaTeX in a box on the page, and recompile.
+// SyncTeX finds the line; the paragraph runs to the nearest blank line or structural command.
+const BOUNDARY = /^\s*(%|\\(begin|end|(sub)*section|chapter|part|paragraph|item|caption|label|maketitle|documentclass|usepackage|centering|includegraphics|bibliography|printbibliography|newpage|clearpage)\b)/;
+function paragraphAt(doc, line) {
+  const text = i => doc.getLine(i), blank = i => !text(i).trim();
+  if (blank(line)) return null;
+  let a = line, b = line;
+  if (!BOUNDARY.test(text(line)))
+    while (a > 0 && line - a < 40 && !blank(a - 1)) { if (BOUNDARY.test(text(a - 1))) { if (/^\s*\\item\b/.test(text(a - 1))) a--; break; } a--; }
+  while (b < doc.lineCount() - 1 && b - line < 40 && !blank(b + 1) && !BOUNDARY.test(text(b + 1))) b++;
+  return [a, b];
+}
+let textEditing = null;
+async function editTextAt(v, [x, y]) {
+  closeTextEdit();
+  try {
+    if ([...docs.values()].some(d => d.dirty)) return note("Recompile first (Ctrl+S), so the PDF matches your latest text.", "error");
+    const r = await api(`/api/sync/edit?page=${v.num}&x=${x}&y=${y}`);
+    if (!isText(r.file)) return note(`That part of the PDF comes from ${r.file}, which can't be edited as text.`, "error");
+    const d = await loadDoc(r.file), range = paragraphAt(d.doc, Math.min(r.line, d.doc.lineCount()) - 1);
+    if (!range) return note("There's no text to edit there. Try clicking on a line of text.", "error");
+    const [a, b] = range, from = { line: a, ch: 0 }, to = { line: b, ch: d.doc.getLine(b).length };
+    textEditing = { file: r.file, d, a, b, before: d.doc.getRange(from, to) };
+    gotoSource(r.file, r.line);
+    const ed = $("#textEdit"), vr = $("#viewer").getBoundingClientRect(), wr = v.wrap.getBoundingClientRect();
+    const w = Math.min(460, innerWidth - 16), left = Math.max(8, Math.min(wr.left + x * v.scale - 40, vr.right - w - 4, innerWidth - w - 8));
+    const top = Math.max(vr.top + 8, Math.min(wr.top + y * v.scale + 14, vr.bottom - 240));
+    Object.assign(ed.style, { left: left + "px", top: top + "px", display: "block" });
+    ed.querySelector(".where").textContent = `${r.file}, ${a === b ? `line ${a + 1}` : `lines ${a + 1}–${b + 1}`}`;
+    const ta = ed.querySelector("textarea");
+    ta.value = textEditing.before; ta.focus();
+  } catch (e) { note(e.message, "error"); }
+}
+function closeTextEdit() { textEditing = null; $("#textEdit").style.display = "none"; }
+async function saveTextEdit() {
+  const t = textEditing; if (!t) return;
+  const text = $("#textEdit textarea").value.replace(/\r\n?/g, "\n"), from = { line: t.a, ch: 0 };
+  const to = { line: t.b, ch: t.b < t.d.doc.lineCount() ? t.d.doc.getLine(t.b).length : 0 };
+  if (t.b >= t.d.doc.lineCount() || t.d.doc.getRange(from, to) !== t.before) { closeTextEdit(); return note(`${t.file} changed while you were editing. Click the paragraph again.`, "error"); }
+  closeTextEdit();
+  if (text !== t.before) { t.d.doc.replaceRange(text, from, to, "+textEdit"); await saveAndCompile(); }
+}
+$("#textEdit").addEventListener("click", e => {
+  const act = e.target.dataset.act;
+  if (act === "save") saveTextEdit();
+  if (act === "cancel") closeTextEdit();
+});
+$("#textEdit textarea").addEventListener("keydown", e => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveTextEdit(); }
+  if (e.key === "Escape") closeTextEdit();
+  e.stopPropagation();
+});
 
 // -------------------------------------------------------------- comments ----
 function renderPins() {
@@ -1428,9 +1505,10 @@ $("#editor textarea").addEventListener("keydown", e => {
 });
 
 // ----------------------------------------------------------------- tools ----
-const TOOLS = { select: "toolSelect", pencil: "toolPencil", comment: "toolComment", eraser: "toolEraser" };
+const TOOLS = { select: "toolSelect", text: "toolText", pencil: "toolPencil", comment: "toolComment", eraser: "toolEraser" };
 function setTool(t) {
   tool = t; document.body.dataset.tool = t;
+  if (t !== "text" && t !== "select") closeTextEdit();
   for (const [name, id] of Object.entries(TOOLS)) $("#" + id).classList.toggle("active", name === t);
 }
 for (const [name, id] of Object.entries(TOOLS)) $("#" + id).onclick = () => setTool(name);
@@ -1463,6 +1541,7 @@ document.addEventListener("keydown", e => {
   else if (e.key === "o" && !$("#viewOriginal").hidden) setView(!viewOriginal);
   else if (viewOriginal) return;                     // the imported PDF is for looking at only
   else if (e.key === "s") setTool("select");
+  else if (e.key === "t") setTool("text");
   else if (e.key === "p") setTool("pencil");
   else if (e.key === "c") setTool("comment");
   else if (e.key === "e") setTool("eraser");
@@ -1525,10 +1604,21 @@ function renderItem(it) {
     el = document.createElement("div");
     el.className = "msg claude";
     el.innerHTML = `<div class="bubble">${md(it.msg)}</div>`;
+  } else if (it.kind === "tool") {
+    // Steps in a row fold into one line, so the answers stand out.
+    const live = chat.querySelector(".live"), prev = live ? live.previousElementSibling : chat.lastElementChild;
+    const group = prev?.classList.contains("steps") ? prev : chat.insertBefore(Object.assign(document.createElement("details"), { className: "steps", innerHTML: "<summary></summary>" }), live);
+    el = document.createElement("div");
+    el.className = "note tool";
+    el.innerHTML = "→ " + linkify(esc(it.msg));
+    group.append(el);
+    const n = group.children.length - 1;
+    group.querySelector("summary").textContent = `${n} step${n === 1 ? "" : "s"} · ${it.msg}`;
+    return;
   } else {
     el = document.createElement("div");
     el.className = "note " + it.kind;
-    el.innerHTML = it.kind === "tool" ? "→ " + linkify(esc(it.msg)) : linkify(esc(it.msg));
+    el.innerHTML = linkify(esc(it.msg));
   }
   chat.insertBefore(el, chat.querySelector(".live"));
 }

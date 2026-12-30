@@ -64,8 +64,8 @@ Latex-Copilot finds the main document (the file with `\documentclass`) by itself
 |---|---|
 | **Project files** (left) | Open files in tabs. Create files and folders, upload or drag in images, rename, delete. **★** makes a file the *main* document. Deleted files go to `~/.cache/latex-copilot/trash`, so you can get them back. |
 | **Editor** | LaTeX highlighting, with separate undo per tab. **Ctrl+S** saves everything and recompiles. **Ctrl+F** finds text. **Ctrl+Enter** shows the cursor's line in the PDF. |
-| **PDF** | **Select** tool: click any text to jump to its source line, in whichever file it lives. **Pencil** and **Comment**: mark up the page for Claude. **Eraser** removes marks. Zoom with **−/+**. |
-| **Claude** (right) | The chip next to "Claude" shows whether you're connected; click it to sign in or to see the account. Ask questions ("is the notation in chapter 2 consistent?") or ask for edits ("shorten the abstract", "split the results into its own file"). Your pencil marks and comments are sent with your next message. With **Include position** ticked, Claude also sees your current file, line and any selected text. Claude's edits are highlighted in green, the PDF recompiles, and **Undo AI edit** reverts the last one. **Stop** interrupts Claude; **New chat** starts a fresh conversation. Under the message box, pick the **model** (Opus writes best, Sonnet costs about half as much, Haiku is much cheaper and fine for small fixes) and the **effort** (low = quicker and cheaper). |
+| **PDF** | **Select** tool: click any text to jump to its source line, in whichever file it lives. **Edit text** (or double-click with Select): change a paragraph's LaTeX in a box on the page; it saves and recompiles. **Pencil** and **Comment**: mark up the page for Claude. **Eraser** removes marks. Zoom with **−/+**. |
+| **Claude** (right) | The chip next to "Claude" shows whether you're connected; click it to sign in or to see the account. Ask questions ("is the notation in chapter 2 consistent?") or ask for edits ("shorten the abstract", "split the results into its own file"). Your pencil marks and comments are sent with your next message. With **Include position** ticked, Claude also sees your current file, line and any selected text. Its steps fold into one line, so the answers stand out. Claude's edits are highlighted in green, the PDF recompiles, and **Undo AI edit** reverts the last one. **Stop** interrupts Claude; **New chat** starts a fresh conversation. Under the message box, pick the **model** (Opus writes best, Sonnet costs about half as much, Haiku is much cheaper and fine for small fixes) and the **effort** (low = quicker and cheaper). |
 | **Layout** | Drag the thin bars between panes to resize them (double-click a bar to reset). The buttons at the far left and right hide the file tree and the chat. Choose Light, Dark or Auto theme; the **◐** button switches the PDF to a dark blue-green reading mode. |
 
 ### Import a PDF (no LaTeX source needed)
@@ -142,12 +142,15 @@ There is also a version for [Native](https://app.withnative.ai), for teams that 
 
 Then open it from **Home** in Native and approve it. Each person approves it for themselves. Give it access to **Everything** if you want to use an LLM or make PDFs from it: Native doesn't let an app limited to some folders start an agent.
 
-- **Where projects go:** choose the Native folder on the app's first page. On your computer, choose a usual folder for new projects there, or a folder for one project inside it.
+- **Where projects go:** choose the Native folder on the app's first page. On your computer, choose a usual folder for new projects. Each project then asks once: a new subfolder there, or a folder that already has its files. **Change folder** is always at the top of the Assistant panel.
+- **Editing:** click text on the page preview and type, or press **Source** for the LaTeX. The preview is drawn by the app, close to the PDF but not the same: **Make PDF** compiles the real PDF on your computer and opens it.
 - **LaTeX files** are in Native, so your team can edit them, and are copied to your folder when you press **Send**, **Make PDF** or **Sync folder**. Changes you make in the folder are copied back the same way.
 - **PDFs and images** stay on your computer. The app never stores them in Native.
 - **LLMs and PDFs** need Native Desktop, and TeX on your computer.
 
-You can open the same project folder in the normal app, to draw on the PDF or import one.
+You can open the same project folder in the normal app, to see the real PDF beside the editor, draw on it or import one.
+
+The page editing, chart previews and Assistant panel in the Native app are by the Native team (George Jones), from their [templates](https://github.com/withnative/templates/tree/templates/latex-copilot-0-1-2).
 
 ## For developers
 
