@@ -192,6 +192,17 @@
   .design .textLayer span.words:hover { background: rgba(37, 99, 235, .08); }
   .design .textLayer span.editing, .design .textLayer span.editing:hover { color: #111; background: #fff; box-shadow: 0 0 0 2px var(--accent); z-index: 1; }
   :root[data-pdfinvert] .design .textLayer span.editing { color: rgb(214, 230, 233); background: rgb(15, 43, 54); }
+  .design .textLayer .host { position: absolute; cursor: text; outline: none; caret-color: var(--accent); border-radius: 3px; }
+  .design .textLayer .host:hover { background: rgba(37, 99, 235, .05); }
+  .design .textLayer .host.editing { background: none; box-shadow: 0 0 0 1.5px var(--accent), 0 0 0 5px rgba(37, 99, 235, .12); }
+  .design .textLayer .host span.label { cursor: default; }
+  .design .textLayer span.word *, .design .textLayer span.words * { position: static; color: inherit; background: none; font: inherit; }
+  .design .textLayer .host span.changed { color: #111; background: #fff; z-index: 1; }
+  :root[data-pdfinvert] .design .textLayer .host span.changed { color: rgb(214, 230, 233); background: rgb(15, 43, 54); }
+  .design .textLayer ::selection { background: rgba(37, 99, 235, .28); }
+  .design .covers { position: absolute; inset: 0; pointer-events: none; }
+  .design .covers > div { position: absolute; background: #fff; }
+  :root[data-pdfinvert] .design .covers > div { background: rgb(15, 43, 54); }
   .design .hud { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
   .hud .outline { position: absolute; border: 1.5px solid rgba(37, 99, 235, .45); background: rgba(37, 99, 235, .035); border-radius: 6px; }
   .hud .outline.pinned { border-color: var(--accent); }
@@ -217,7 +228,7 @@
   .dragPreview .gapPill { position: absolute; transform: translate(-50%, -50%); pointer-events: none; }
   .dragPreview .slice.still { transition: none; }
   body.dragging-gap, body.dragging-gap * { cursor: ns-resize !important; }
-  body.dragging-gap .design span.words { pointer-events: none; }
+  body.dragging-gap .design span.words, body.dragging-gap .design .host { pointer-events: none; }
   .hud .corner { position: absolute; pointer-events: auto; cursor: nwse-resize; background: #fff; border: 2px solid var(--accent); border-radius: 3px; box-shadow: 0 1px 3px rgba(0, 0, 0, .2); }
   .selBox { position: absolute; z-index: 2; pointer-events: none; border: 2px solid var(--accent); border-radius: 6px; box-shadow: 0 0 0 4px rgba(37, 99, 235, .14); }
   .page.previewing { overflow: hidden; }
@@ -240,7 +251,7 @@
     font: 600 11px/1 system-ui, sans-serif; color: #fff; background: var(--accent); box-shadow: 0 1px 4px rgba(0, 0, 0, .25); }
   .blockGhost.pin .badge { display: block; }
   body.dragging-block, body.dragging-block * { cursor: grabbing !important; }
-  body.dragging-block .design span.words { pointer-events: none; }
+  body.dragging-block .design span.words, body.dragging-block .design .host { pointer-events: none; }
   .dragGhost[data-size]::after { content: attr(data-size); position: absolute; right: 0; bottom: -24px; padding: 3px 7px; border-radius: 9px;
     font: 600 11px/1.2 system-ui, sans-serif; color: #fff; background: var(--accent); white-space: nowrap; }
   #pageBusy { position: sticky; bottom: 12px; z-index: 5; display: none; width: fit-content; margin: 8px auto 0; padding: 6px 14px; border-radius: 16px;
@@ -1298,9 +1309,9 @@ async function renderAll() {
       .promise.then(() => { if (inverted) { invertCanvas(base); base.style.visibility = ""; } }).catch(() => {});
   }
   if (token !== renderToken) return;
-  if (pageEdit?.span) {
-    if (pageEdit.span.textContent !== pageEdit.committed) { pageRenderHeld = true; return; }   // typing: it waits
-    pageEdit.reopen = spanPoint(pageEdit.v, pageEdit.span); pageEdit.span = null;
+  if (pageEdit?.el) {
+    if (textOf(pageEdit.el) !== pageEdit.committed) { pageRenderHeld = true; return; }   // typing: it waits
+    pageEdit.reopen = spanPoint(pageEdit.v, pageEdit.el); pageEdit.text = pageEdit.committed; pageEdit.el = null;
   }
   const container = $("#pages");
   container.innerHTML = "";
@@ -1544,7 +1555,7 @@ const BREAK_LINE = /^\s*(\\(newpage|clearpage|cleardoublepage|pagebreak|nopagebr
 // Lines that print nothing but set something up for the block they're next to (\noindent, \thispagestyle, \label).
 const SET_LINE = /^\s*(\\(noindent|indent|thispagestyle|pagestyle|phantomsection|addcontentsline|label|FloatBarrier|pagenumbering|setcounter|addtocounter)(?![A-Za-z])\*?\s*(\[[^\]]*\]\s*|\{[^{}]*\}\s*)*)+$/;
 const LABEL_LINE = /^\s*\\label\{[^{}]*\}\s*$/;
-let pageEdit = null;          // words being typed on the page: {v, span, file, line, committed, timer}
+let pageEdit = null;          // words being typed on the page: {v, el (a block's words, or one line), where, committed, timer}
 let pageUndo = [];            // each change made on the page: [{path, size}] (size: the file's undo count after it)
 const pageTouched = new Set();// files changed on the page and not saved yet
 let pageCompiling = false, pageRecompile = false, pageRenderHeld = false;
@@ -1643,6 +1654,12 @@ function printedText(src) {
     let j = i + 1 + name.length;
     if (src[j] === "*") j++;
     if (name in PRINTS) { put(PRINTS[name], i, j); while (src[j] === " " || src[j] === "\t") j++; i = j; continue; }
+    const mac = textMacros().get(name);
+    if (mac !== undefined) {                  // the document's own \newcommand{\Name}{Some words}: printed as one
+      for (const ch of plain(mac)) { text.push(ch); from.push(i); to.push(j); }
+      while (src[j] === " " || src[j] === "\t") j++;
+      i = j; continue;
+    }
     let k = j;                                // TeX skips the spaces after a command's name, and one line end
     while (src[k] === " " || src[k] === "\t") k++;
     if (src[k] === "\n" && !/^[ \t]*\n/.test(src.slice(k + 1, k + 80))) { k++; while (src[k] === " " || src[k] === "\t") k++; }
@@ -1653,6 +1670,20 @@ function printedText(src) {
 
 // Find the words a span of the page showed (`was`) in the LaTeX near `line`, and say where in the LaTeX
 // `was[a, b)` is: {from, to} offsets into the document, or null when that can't be told (or isn't plain text).
+// The main file's commands that stand for some plain words (\newcommand{\Name}{Some words}), by name.
+let macroCache = null;
+function textMacros() {
+  const d = docs.get(mainFile), key = d ? d.doc.changeGeneration() : -1;
+  if (macroCache?.key === key) return macroCache.map;
+  const map = new Map();
+  if (d) {
+    const pre = d.doc.getValue().split(/\\begin\{document\}/)[0].replace(/(^|[^\\])%.*/gm, "$1");
+    for (const m of pre.matchAll(/\\(?:re)?newcommand\*?\s*\{?\s*\\([A-Za-z@]+)\s*\}?\s*\{([^{}\\%$#&^_~]*)\}/g)) map.set(m[1], m[2]);
+    for (const m of pre.matchAll(/\\def\s*\\([A-Za-z@]+)\s*\{([^{}\\%$#&^_~]*)\}/g)) map.set(m[1], m[2]);
+  }
+  macroCache = { key, map };
+  return map;
+}
 function locatePrinted(doc, line, was, a, b) {
   const lo = Math.max(0, line - 1 - 40), hi = Math.min(doc.lineCount() - 1, line - 1 + 40);
   const base = doc.indexFromPos({ line: lo, ch: 0 });
@@ -1701,8 +1732,33 @@ function locatePrinted(doc, line, was, a, b) {
       else { const q = spaceAt(bb - 1); e = q >= 0 ? pr.to[q] : pr.from[pj(nextChar(bb - 1))]; }
     }
     if (e < s) return null;
-    for (let k = s; k < e; k++) if (!pr.shown[k]) return null;   // the change would cut through LaTeX commands
-    return { from: base + s, to: base + e, pre };
+    // It can't take part of something that prints as one (some maths, a command like \LaTeX).
+    const inside = [];
+    for (let k = aa; k < bb; k++) if (ctx[k] !== " ") inside.push(pj(k));
+    if (inside.length) {
+      const f = inside[0], l = inside[inside.length - 1];
+      if ((f > 0 && pr.from[f - 1] === pr.from[f]) || (l + 1 < pr.text.length && pr.from[l + 1] === pr.from[l])) return null;
+    }
+    // A change can run over LaTeX commands (\textbf{...} around some of the words, a table's &): the words go,
+    // the commands stay, and the new words go where the first ones were. A command left with nothing in it goes.
+    // A group the change takes all the words of (\textbf{...} and the words after it) goes with them.
+    for (let again = true; again;) {
+      again = false;
+      const open = /(\\[A-Za-z]+\*?(?:\s*\[[^\]]*\])*\s*\{|\{(?:\s*\\[A-Za-z]+\*?)*\s*)$/.exec(src.slice(Math.max(0, s - 60), s));
+      if (open) {
+        let k = s, depth = 1;
+        for (; k < src.length && depth; k++) { if (src[k] === "\\") { k++; continue; } if (src[k] === "{") depth++; else if (src[k] === "}") depth--; }
+        if (!depth && k <= e) { s -= open[0].length; again = true; }
+      }
+    }
+    const gone = new Uint8Array(e - s);
+    for (let k = s; k < e; k++) if (pr.shown[k]) gone[k - s] = 1;
+    for (let k = 0; k < pr.text.length; k++)
+      if (pr.text[k] !== " " && pr.to[k] - pr.from[k] > 1 && pr.from[k] >= s && pr.to[k] <= e) gone.fill(1, pr.from[k] - s, pr.to[k] - s);
+    let keep = "";
+    for (let k = s; k < e; k++) if (!gone[k - s]) keep += src[k];
+    keep = keep.replace(/\\[A-Za-z]+\*?(?:\s*\[[^\]]*\])*(?:\s*\{[^{}]*\})*?\s*\{\s*\}/g, "").replace(/\{\s*\}/g, "");
+    return { from: base + s, to: base + e, pre, keep };
   }
   return null;
 }
@@ -1897,11 +1953,12 @@ async function buildLayer(v) {
   try {
     const vp = v.page.getViewport({ scale: v.scale }), tc = await v.page.getTextContent(), divs = [];
     await pdfjsLib.renderTextLayer({ textContentSource: tc, container: tl, viewport: vp, textDivs: divs }).promise;
+    v.textDivs = divs;
     const items = tc.items.filter(i => i.str !== undefined);     // one span for each of these, in order
     divs.forEach((s, k) => {
       if (s.children.length || !/[\p{L}\p{N}]/u.test(s.textContent)) return;      // words, not bullets or rules
       s.textContent = plain(s.textContent);
-      s.contentEditable = "true"; s.spellcheck = false; s.classList.add("words");
+      s.spellcheck = false; s.classList.add("words");          // made editable once grouped into blocks (makeHosts)
       s.dataset.face = faceOf(v.page, items[k]?.fontName);
     });
   } catch (e) { console.warn("text layer", e); }
@@ -1934,6 +1991,10 @@ async function buildLayer(v) {
       if (best) v.pictures.push({ r, ...best, gen: docs.get(best.file).doc.changeGeneration() });
     }
   } catch (e) { if (e.status !== 404) console.warn("page blocks", e); }
+  try { makeHosts(v); } catch (e) { console.warn("page words", e); }
+  // Words that aren't in a block (a header, say) are typed in one line at a time.
+  v.layer.querySelectorAll(".textLayer span.words").forEach(s => { s.contentEditable = "true"; });
+  v.built = true;
   if (pageEdit?.reopen?.page === v.num) reopenPageEdit(v);
   if (selectedBlock) drawSelection();
 }
@@ -1953,9 +2014,10 @@ const FACES = { serif: '"Latin Modern Roman", "LM Roman 10", "CMU Serif", "Compu
   mono: '"Latin Modern Mono", "LM Mono 10", "CMU Typewriter Text", Menlo, Consolas, monospace' };
 // While typing, a span shows its words in the page's kind of type, stretched to the width the page gives them.
 function dressSpan(span, on) {
-  if (!on) { Object.assign(span.style, span._was || {}); span.style.minWidth = ""; return; }
+  if (!on) { if (span.dataset.was) Object.assign(span.style, JSON.parse(span.dataset.was)); delete span.dataset.was; span.style.minWidth = ""; return; }
+  if (span.dataset.was) return;
   const face = (span.dataset.face || "").split(" "), was = { fontFamily: span.style.fontFamily, fontStyle: span.style.fontStyle, fontWeight: span.style.fontWeight, transform: span.style.transform };
-  span._was = was;
+  span.dataset.was = JSON.stringify(was);
   const width = span.getBoundingClientRect().width, plainX = !was.transform || /^scaleX\([\d.e-]+\)$/.test(was.transform.trim());
   if (FACES[face[0]] && plainX) {
     Object.assign(span.style, { fontFamily: FACES[face[0]], fontStyle: face.includes("italic") ? "italic" : "normal", fontWeight: face.includes("bold") ? "bold" : "normal" });
@@ -2686,22 +2748,189 @@ async function fileDropped(e) {
 }
 
 // --- typing on the page ----------------------------------------------------------------------------------
-function spanPoint(v, span) {      // where the caret is, in PDF points (for finding the words again)
+// Each block's words (a paragraph, a heading, a list item, a table) are one place to type in, so a selection can
+// run over its lines; the words stay where the page has them. Its text is its lines joined up again (a word broken
+// at a line end with a hyphen is one word), and a change in it is found in the LaTeX by the words around it.
+function makeHosts(v) {
+  const tl = v.layer?.querySelector(".textLayer");
+  if (!tl || !v.blocks.length) return;
+  const base = tl.getBoundingClientRect(), s = v.scale, groups = new Map();
+  for (const span of v.textDivs || []) {
+    if (!span.isConnected || span.children.length || !span.textContent.trim() || /rotate|matrix/.test(span.style.transform)) continue;
+    const r = span.getBoundingClientRect();
+    if (!r.width || !r.height) continue;
+    const box = [r.left - base.left, r.top - base.top, r.right - base.left, r.bottom - base.top];
+    const cx = (box[0] + box[2]) / 2 / s, cy = (box[1] + box[3]) / 2 / s;
+    let best = null;
+    for (const x of v.blocks) if (cx >= x.r[0] - 2 && cx <= x.r[2] + 2 && cy >= x.r[1] - 2 && cy <= x.r[3] + 2 && (!best || area(x) < area(best))) best = x;
+    if (!best) continue;
+    if (!groups.has(best)) groups.set(best, []);
+    groups.get(best).push({ span, box });
+  }
+  for (const [x, list] of groups) {
+    if (!list.some(({ span }) => span.classList.contains("words"))) continue;
+    list.forEach(i => { i.span.classList.remove("words"); });
+    const L = Math.min(...list.map(i => i.box[0])) - 2, T = Math.min(...list.map(i => i.box[1])) - 2;
+    const R = Math.max(...list.map(i => i.box[2])) + 2, B = Math.max(...list.map(i => i.box[3])) + 2;
+    const host = document.createElement("div");
+    host.className = "host"; host.contentEditable = "true"; host.spellcheck = false; host._block = x.b; host._boxes = [];
+    Object.assign(host.style, { left: L + "px", top: T + "px", width: R - L + "px", height: B - T + "px" });
+    let prev = null;
+    for (let k = 0; k < list.length; k++) {
+      const { span, box } = list[k];
+      // A list item's number or bullet, or a heading's number, isn't typed in: LaTeX makes it.
+      const label = k === 0 && labelOf(x.b, span.textContent);
+      if (label && label.length < span.textContent.length) {
+        const cut = splitSpan(span, label.length);
+        if (cut) list.splice(k + 1, 0, { span: cut.rest, box: [box[0] + cut.dx, box[1], box[2], box[3]] });
+      }
+      span.removeAttribute("contenteditable");
+      span.classList.remove("words"); span.classList.add("word");
+      Object.assign(span.style, { left: box[0] - L + "px", top: box[1] - T + "px" });
+      if (label) {
+        span.contentEditable = "false"; span.classList.add("label");
+      } else {
+        span.dataset.k = host._boxes.length; span.dataset.orig = span.textContent;
+        span.dataset.line = lineAt(v, x.b.file, box) || "";
+        if (prev) {
+          const h = Math.min(box[3] - box[1], prev.box[3] - prev.box[1]), t0 = prev.span.textContent, t1 = span.textContent;
+          span.dataset.join = Math.abs(box[1] - prev.box[1]) < h / 2
+            ? (box[0] - prev.box[2] > 0.15 * h && !/\s$/.test(t0) && !/^\s/.test(t1) ? " " : "")
+            : /[^\s-]-$/.test(t0) && /^\p{Ll}/u.test(t1) ? "-" : " ";
+        }
+        host._boxes.push(box);
+        prev = { span, box };
+      }
+      host.append(span);
+    }
+    tl.append(host);
+  }
+}
+const LIST_LABEL = /^\s*(\(?[\divxlcdmIVXLCDMa-zA-Z]{1,4}[.)]|[•·◦▪∗*–—-])(\s+|$)/, HEAD_NUMBER = /^\s*(\d+(\.\d+)*\.?|[A-Z](\.\d+)+)(\s+|$)/;
+function labelOf(b, t) {
+  const m = b.kind === "item" ? LIST_LABEL.exec(t) : b.kind === "head" && !/^\s*\\[a-z]+\*/.test(docs.get(b.file)?.doc.getLine(b.from) || "") ? HEAD_NUMBER.exec(t) : null;
+  return m ? m[0] : "";
+}
+// Split a span of the text layer after `n` characters: the rest goes in a copy placed where it was drawn.
+function splitSpan(span, n) {
+  const node = span.firstChild;
+  if (!node || node.nodeType !== 3 || n >= node.data.length) return null;
+  const r = document.createRange(); r.setStart(node, n); r.setEnd(node, node.data.length);
+  const dx = r.getBoundingClientRect().left - span.getBoundingClientRect().left, rest = span.cloneNode(false);
+  rest.textContent = node.data.slice(n);
+  node.data = node.data.slice(0, n);
+  span.after(rest);
+  return { rest, dx };
+}
+// The SyncTeX line of the source of words at a place on the page (a box in CSS pixels).
+function lineAt(v, file, box) {
+  const x = (box[0] + box[2]) / 2 / v.scale, y = (box[1] + box[3]) / 2 / v.scale;
+  let best = null;
+  for (const [f, ln, bx, by, bw, bh] of syncBoxes.get(v.num) || [])
+    if (f === file && x >= bx - 1 && x <= bx + bw + 1 && y >= by - 1 && y <= by + bh + 1 && (!best || bw * bh < best[1])) best = [ln, bw * bh];
+  return best?.[0] || 0;
+}
+// A block's words as one text, and where each line of them starts in it (with its SyncTeX line).
+function hostText(h) {
+  let text = "";
+  const at = [];
+  for (const n of h.childNodes) {
+    if (n.nodeType === 3) { text += n.data; continue; }               // typed between the lines
+    if (n.nodeType !== 1 || n.classList.contains("label")) continue;
+    const t = n.textContent, j = n.dataset.join;
+    if (text && j === "-") { if (text.endsWith("-")) text = text.slice(0, -1); }
+    else if (text && j === " " && !/\s$/.test(text) && !/^\s/.test(t)) text += " ";
+    at.push([text.length, +n.dataset.line || 0]);
+    text += t;
+  }
+  return { text: text.replace(/\u00A0/g, " "), at };
+}
+const textOf = el => el._block ? hostText(el).text : el.textContent;
+const wordSpans = el => el._block ? [...el.querySelectorAll("span.word:not(.label)")] : [el];
+// Lines whose words were changed show them (in the page's kind of type); lines taken out, by a change that ran
+// over the end of a line, are blanked on the page.
+function showChanges(ed) {
+  const el = ed.el;
+  if (!el?._block) return;
+  for (const sp of wordSpans(el)) sp.classList.toggle("changed", sp.textContent !== sp.dataset.orig);
+  const here = new Set(wordSpans(el).map(sp => sp.dataset.k));
+  ed.covers ||= document.createElement("div");
+  ed.covers.className = "covers";
+  if (!ed.covers.isConnected) ed.v.layer?.prepend(ed.covers);
+  ed.covers.innerHTML = "";
+  el._boxes.forEach((b, k) => {
+    if (here.has(String(k))) return;
+    const c = document.createElement("div");
+    Object.assign(c.style, { left: b[0] - 1 + "px", top: b[1] - 1 + "px", width: b[2] - b[0] + 2 + "px", height: b[3] - b[1] + 2 + "px" });
+    ed.covers.append(c);
+  });
+}
+// Put a block's words back as they were when last saved.
+function restoreWords(ed) {
+  if (!ed.el?._block) { if (ed.el) ed.el.textContent = ed.committed; return; }
+  if (ed.snap) ed.el.replaceChildren(...ed.snap.map(n => n.cloneNode(true)));
+  showChanges(ed);
+}
+const snapWords = el => [...el.childNodes].map(n => n.cloneNode(true));
+
+// Selecting in a block's words is done here: a browser's own drag-selection gets lost among lines placed one by one
+// on the page. Drag to select, double-click a word, triple-click (or Ctrl+A) for all the block's words, Shift-click
+// to select up to a point.
+function caretAt(x, y, host) {
+  const pos = document.caretPositionFromPoint?.(x, y), rg = pos ? null : document.caretRangeFromPoint?.(x, y);
+  let node = pos ? pos.offsetNode : rg?.startContainer, offset = pos ? pos.offset : rg?.startOffset;
+  if (!node || !host.contains(node)) return null;
+  const span = (node.nodeType === 3 ? node.parentElement : node).closest?.("span.word");
+  if (!span || span.classList.contains("label")) return null;
+  if (node.nodeType !== 3) { node = span.firstChild; offset = offset > 0 && node ? node.data.length : 0; }
+  return node ? { node, offset } : null;
+}
+function allWords(host) {
+  const spans = wordSpans(host).filter(sp => sp.firstChild), first = spans[0]?.firstChild, last = spans[spans.length - 1]?.firstChild;
+  if (first && last) getSelection().setBaseAndExtent(first, 0, last, last.data.length);
+}
+function selectInHost(e, host) {
+  const at = caretAt(e.clientX, e.clientY, host);
+  if (!at) return;
+  e.preventDefault();
+  if (document.activeElement !== host) host.focus({ preventScroll: true });
   const sel = getSelection();
-  let r = sel.rangeCount && span.contains(sel.anchorNode) ? sel.getRangeAt(0).getBoundingClientRect() : null;
-  if (!r || (!r.width && !r.height && !r.left)) r = span.getBoundingClientRect();
+  if (e.detail === 2) {
+    const t = at.node.data, w = /[\p{L}\p{N}_'’]/u;
+    let a = at.offset, b = at.offset;
+    while (a > 0 && w.test(t[a - 1])) a--;
+    while (b < t.length && w.test(t[b])) b++;
+    return sel.setBaseAndExtent(at.node, a, at.node, b);
+  }
+  if (e.detail >= 3) return allWords(host);
+  if (e.shiftKey && sel.rangeCount && host.contains(sel.anchorNode)) sel.extend(at.node, at.offset);
+  else sel.collapse(at.node, at.offset);
+  const anchor = [sel.anchorNode, sel.anchorOffset];
+  const move = ev => { const p = caretAt(ev.clientX, ev.clientY, host); if (p) sel.setBaseAndExtent(anchor[0], anchor[1], p.node, p.offset); };
+  const up = () => { removeEventListener("mousemove", move); removeEventListener("mouseup", up); };
+  addEventListener("mousemove", move); addEventListener("mouseup", up);
+}
+function spanPoint(v, el) {      // where the caret is, in PDF points (for finding the words again)
+  const sel = getSelection();
+  let r = sel.rangeCount && el.contains(sel.anchorNode) ? sel.getRangeAt(0).getBoundingClientRect() : null;
+  if (!r || (!r.width && !r.height && !r.left)) r = el.getBoundingClientRect();
   const w = v.wrap.getBoundingClientRect();
   return { page: v.num, x: (r.left - w.left) / v.scale, y: (r.top + r.height / 2 - w.top) / v.scale };
 }
-async function beginPageEdit(v, span) {
-  if (pageEdit?.span === span) return;
+async function beginPageEdit(v, el) {
+  if (pageEdit?.el === el) return;
   if (pageEdit) await finishPageEdit(true);
-  if (!pageReady()) { span.blur(); return; }
+  if (!pageReady()) { el.blur(); return; }
   if (selectedBlock) selectBlock(null);
-  const ed = pageEdit = { v, span, committed: span.textContent, timer: 0, where: null };
-  span.classList.add("editing");
-  dressSpan(span, true);
-  const c = spanPoint(v, span), r = span.getBoundingClientRect(), w = v.wrap.getBoundingClientRect();
+  const ed = pageEdit = { v, el, committed: textOf(el), timer: 0, where: null, snap: el._block ? snapWords(el) : null };
+  el.classList.add("editing");
+  wordSpans(el).forEach(sp => dressSpan(sp, true));
+  if (el._block) {
+    ed.where = { file: el._block.file, line: el._block.from + 1 };
+    gotoSource(ed.where.file, ed.where.line, { focus: false }).catch(() => {});
+    return;
+  }
+  const c = spanPoint(v, el), r = el.getBoundingClientRect(), w = v.wrap.getBoundingClientRect();
   try {
     ed.where = await api(`/api/sync/edit?page=${v.num}&x=${fmt((r.left + r.width / 2 - w.left) / v.scale)}&y=${fmt(c.y)}`);
     if (pageEdit === ed) gotoSource(ed.where.file, ed.where.line, { focus: false }).catch(() => {});
@@ -2710,7 +2939,7 @@ async function beginPageEdit(v, span) {
 async function commitPageEdit(ed = pageEdit) {
   if (!ed) return true;
   clearTimeout(ed.timer);
-  const now = ed.span ? ed.span.textContent : ed.text;
+  const now = ed.el ? textOf(ed.el) : ed.text;
   if (now === ed.committed) return true;
   if (!ed.where) return false;
   if (!isText(ed.where.file)) { note(`These words come from ${ed.where.file}, which can't be edited here.`, "error"); return false; }
@@ -2719,17 +2948,23 @@ async function commitPageEdit(ed = pageEdit) {
   let a = 0, q = 0;
   while (a < was.length && a < now.length && was[a] === now[a]) a++;
   while (q < was.length - a && q < now.length - a && was[was.length - 1 - q] === now[now.length - 1 - q]) q++;
+  // Found near the source line of the words where the change starts.
+  let line = ed.where.line;
+  if (ed.el?._block) for (const [start, ln] of hostText(ed.el).at) if (start <= a && ln) line = ln;
   const d = await loadDoc(ed.where.file);
-  const at = locatePrinted(d.doc, ed.where.line, was, a, was.length - q);
+  const at = locatePrinted(d.doc, line, was, a, was.length - q);
   if (!at) {
-    note("That change goes through LaTeX commands (or the words weren't found), so it can't be made on the page. Change it in Edit text (T) or the editor.", "error");
-    if (ed.span) ed.span.textContent = was;
+    note("That change couldn't be made on the page: its words weren't found in the LaTeX, or it takes only part of something printed as one (some maths, or a command such as \\LaTeX). Change it in Edit text (T) or the editor.", "error");
+    if (ed.el) restoreWords(ed);
     return false;
   }
   ed.committed = now;
-  d.doc.replaceRange(at.pre + texEscape(now.slice(a, now.length - q)), d.doc.posFromIndex(at.from), d.doc.posFromIndex(at.to), "page");
+  if (ed.el?._block) ed.snap = snapWords(ed.el);
+  let ins = at.pre + texEscape(now.slice(a, now.length - q)) + (at.keep || "");
+  if (/^[A-Za-z]/.test(ins) && /\\[A-Za-z@]+\*?$/.test(d.doc.getValue().slice(Math.max(0, at.from - 40), at.from))) ins = "{}" + ins;   // not \LaTeXs
+  d.doc.replaceRange(ins, d.doc.posFromIndex(at.from), d.doc.posFromIndex(at.to), "page");
   if (currentFile === ed.where.file) { const pos = d.doc.posFromIndex(at.from); cm.scrollIntoView(pos, 80); }
-  if (ed.span && pageEdit === ed) ed.reopen = spanPoint(ed.v, ed.span);
+  if (ed.el && pageEdit === ed) ed.reopen = spanPoint(ed.v, ed.el);
   pageChanged([ed.where.file]);
   return true;
 }
@@ -2738,13 +2973,15 @@ async function finishPageEdit(commit) {
   if (!ed) return;
   pageEdit = null;
   clearTimeout(ed.timer);
-  if (ed.span) {
-    if (!commit) ed.span.textContent = ed.committed;
-    ed.text = ed.span.textContent;
-    ed.span.classList.remove("editing"); dressSpan(ed.span, false);
-    if (document.activeElement === ed.span) ed.span.blur();
+  if (ed.el) {
+    if (!commit) restoreWords(ed);
+    ed.text = textOf(ed.el);
+    ed.el.classList.remove("editing");
+    wordSpans(ed.el).forEach(sp => dressSpan(sp, false));
+    if (document.activeElement === ed.el) ed.el.blur();
   }
   if (commit) await commitPageEdit(ed);
+  if (!commit || ed.text === ed.committed) ed.covers?.remove();
   if (pageRenderHeld) { pageRenderHeld = false; renderAll(); }
 }
 // After a recompile, carry on typing at the same place on the new page.
@@ -2753,55 +2990,64 @@ function reopenPageEdit(v) {
   ed.reopen = null;
   const w = v.wrap.getBoundingClientRect(), cx = w.left + at.x * v.scale, cy = w.top + at.y * v.scale;
   let best = null, bd = Infinity;
-  for (const s of v.layer.querySelectorAll("span.words")) {
+  for (const s of v.layer.querySelectorAll(".host span.word:not(.label), span.words")) {
     const r = s.getBoundingClientRect();
     const d = Math.max(r.left - cx, cx - r.right, 0) + 3 * Math.max(r.top - cy, cy - r.bottom, 0);
     if (d < bd) { bd = d; best = s; }
   }
   if (!best || bd > 20) { pageEdit = null; return; }
-  Object.assign(ed, { v, span: best, committed: best.textContent });
-  best.classList.add("editing"); dressSpan(best, true);
-  best.focus();
+  const el = best.closest(".host") || best;
+  Object.assign(ed, { v, el, committed: textOf(el), snap: el._block ? snapWords(el) : null, covers: null });
+  if (el._block) ed.where = { file: el._block.file, line: el._block.from + 1 };
+  el.classList.add("editing"); wordSpans(el).forEach(sp => dressSpan(sp, true));
+  el.focus();
   const pos = document.caretPositionFromPoint?.(cx, cy), rg = pos ? null : document.caretRangeFromPoint?.(cx, cy);
   const node = pos ? pos.offsetNode : rg?.startContainer, off = pos ? pos.offset : rg?.startOffset;
-  if (node && best.contains(node)) getSelection().collapse(node, off);
+  if (node && el.contains(node)) getSelection().collapse(node, off);
 }
 
 function attachDesign(container) {
+  const editable = t => t?.closest?.(".design .host") || t?.closest?.(".design span.words");
   container.addEventListener("focusin", e => {
-    const span = e.target.closest?.(".design span.words");
-    const v = span && views.find(v => v.layer?.contains(span));
-    if (v) beginPageEdit(v, span);
+    const el = editable(e.target);
+    const v = el && views.find(v => v.layer?.contains(el));
+    if (v) beginPageEdit(v, el);
   });
   container.addEventListener("focusout", e => {
-    if (pageEdit && e.target === pageEdit.span && !e.target.contains(e.relatedTarget)) finishPageEdit(true);
+    if (pageEdit && e.target === pageEdit.el && !e.target.contains(e.relatedTarget)) finishPageEdit(true);
   });
   container.addEventListener("input", e => {
     const ed = pageEdit;
-    if (!ed || e.target !== ed.span) return;
-    if (/\n/.test(ed.span.textContent)) ed.span.textContent = ed.span.textContent.replace(/\n/g, " ");
+    if (!ed || e.target !== ed.el) return;
+    if (!ed.el._block && /\n/.test(ed.el.textContent)) ed.el.textContent = ed.el.textContent.replace(/\n/g, " ");
+    showChanges(ed);
     clearTimeout(ed.timer);
     ed.timer = setTimeout(() => commitPageEdit(ed), 1200);
   });
+  container.addEventListener("mousedown", e => {
+    const host = e.button === 0 && e.target.closest?.(".design .host");
+    if (host) selectInHost(e, host);
+  });
   container.addEventListener("keydown", e => {
-    if (!pageEdit || e.target !== pageEdit.span) return;
+    if (!pageEdit || e.target !== pageEdit.el) return;
     e.stopPropagation();
+    if ((e.ctrlKey || e.metaKey) && e.key === "a" && pageEdit.el._block) { e.preventDefault(); return allWords(pageEdit.el); }
     if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); finishPageEdit(true); }
     else if (e.key === "Escape") { e.preventDefault(); finishPageEdit(false); }
     else if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); commitPageEdit(); }
   });
   container.addEventListener("paste", e => {
-    if (!pageEdit || e.target.closest?.("span.words") !== pageEdit.span) return;
+    if (!pageEdit || editable(e.target) !== pageEdit.el) return;
     e.preventDefault();
     document.execCommand("insertText", false, (e.clipboardData.getData("text/plain") || "").replace(/\s+/g, " "));
   });
-  container.addEventListener("drop", e => { if (e.target.closest?.("span.words") && ![...e.dataTransfer.types].includes("Files")) e.preventDefault(); });
+  container.addEventListener("drop", e => { if (editable(e.target) && ![...e.dataTransfer.types].includes("Files")) e.preventDefault(); });
   container.addEventListener("pointerdown", e => {
     if (selectedBlock && e.target.closest?.(".design") && !e.target.closest(".grip")) selectBlock(null);
   });
   container.addEventListener("pointermove", e => {
     const v = views.find(v => v.layer && v.wrap.contains(e.target));
-    if (v && !e.buttons && !e.target.closest(".hud")) showHud(v, toPdf(v, e), !!e.target.closest("span.words"));   // not while on a handle
+    if (v && !e.buttons && !e.target.closest(".hud")) showHud(v, toPdf(v, e), !!e.target.closest("span.words, span.word"));   // not while on a handle
   });
 }
 
