@@ -12,7 +12,7 @@ requires-python = ">=3.10"
 dependencies = []
 
 [project.urls]
-Homepage = "https://github.com/Vitex-Lucens/latex_AI_copilot"
+Homepage = "https://github.com/Vitex-Lucens/LaTeX_Copilot"
 
 [project.scripts]
 latex-copilot = "latex_copilot.app:main"

@@ -25,16 +25,39 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlparse
 
-PRESETS = [   # offered when adding a service
-    {"name": "OpenAI", "url": "https://api.openai.com/v1"},
-    {"name": "Google Gemini", "url": "https://generativelanguage.googleapis.com/v1beta/openai"},
-    {"name": "Anthropic API", "url": "https://api.anthropic.com/v1"},
-    {"name": "Mistral", "url": "https://api.mistral.ai/v1"},
-    {"name": "DeepSeek", "url": "https://api.deepseek.com/v1"},
-    {"name": "OpenRouter", "url": "https://openrouter.ai/api/v1"},
-    {"name": "Ollama (this computer)", "url": "http://localhost:11434/v1"},
-    {"name": "LM Studio (this computer)", "url": "http://localhost:1234/v1"},
+PRESETS = [   # offered when adding a service: where its key comes from, and which of its models to offer first
+    {"id": "openai", "name": "OpenAI", "url": "https://api.openai.com/v1", "keyUrl": "https://platform.openai.com/api-keys",
+     "about": "ChatGPT's models. The key comes from OpenAI's developer site, which bills by use, separately from a "
+              "ChatGPT subscription.",
+     "prefer": [r"^gpt-\d+(\.\d+)?$", r"^gpt-\d+(\.\d+)?-mini$", r"^gpt-4o$"]},
+    {"id": "gemini", "name": "Google Gemini", "url": "https://generativelanguage.googleapis.com/v1beta/openai",
+     "keyUrl": "https://aistudio.google.com/apikey", "about": "Google's models. The key comes from Google AI Studio.",
+     "prefer": [r"^gemini-\d+(\.\d+)?-pro$", r"^gemini-\d+(\.\d+)?-flash$"]},
+    {"id": "anthropic", "name": "Anthropic API", "url": "https://api.anthropic.com/v1",
+     "keyUrl": "https://platform.claude.com/settings/keys",
+     "about": "Claude, billed by use. With a Claude subscription (Pro, Max, Team or Enterprise), use Sign in to "
+              "Claude instead.",
+     "prefer": [r"^claude-sonnet-", r"^claude-opus-", r"^claude-haiku-"]},
+    {"id": "mistral", "name": "Mistral", "url": "https://api.mistral.ai/v1", "keyUrl": "https://console.mistral.ai/api-keys",
+     "about": "Mistral's models.", "prefer": [r"^mistral-large-latest$", r"^mistral-medium-latest$", r"^mistral-small-latest$"]},
+    {"id": "deepseek", "name": "DeepSeek", "url": "https://api.deepseek.com/v1", "keyUrl": "https://platform.deepseek.com/api_keys",
+     "about": "DeepSeek's models.", "prefer": [r"^deepseek-chat$", r"^deepseek-reasoner$"]},
+    {"id": "openrouter", "name": "OpenRouter", "url": "https://openrouter.ai/api/v1", "keyUrl": "https://openrouter.ai/keys",
+     "about": "One key for models from many companies.",
+     "prefer": [r"^anthropic/claude-sonnet-", r"^openai/gpt-\d+(\.\d+)?$", r"^google/gemini-\d+(\.\d+)?-pro$"]},
+    {"id": "ollama", "name": "Ollama (this computer)", "url": "http://localhost:11434/v1", "local": True,
+     "keyUrl": "https://ollama.com/download",
+     "about": "Free, and nothing leaves your computer. Install Ollama, download a model in it that supports tools, "
+              "and keep Ollama open."},
+    {"id": "lmstudio", "name": "LM Studio (this computer)", "url": "http://localhost:1234/v1", "local": True,
+     "keyUrl": "https://lmstudio.ai",
+     "about": "Free, and nothing leaves your computer. Download a model in LM Studio, then start its local server "
+              "(in its Developer tab)."},
 ]
+# Model names that aren't for chatting (pictures, speech, embeddings and so on), left out of the suggestions
+NOT_CHAT = re.compile(r"embed|tts|whisper|dall-e|image|audio|realtime|moderation|transcri|search|davinci|babbage|"
+                      r"rerank|guard|ocr|aqa|veo|imagen|lyria|speech|sora|computer-use|codex", re.I)
+DATED = re.compile(r"-?\d{4}-?\d{2}-?\d{2}$|-?\d{4}$|-?(preview|exp|experimental)\b.*$", re.I)
 MAX_STEPS = 150            # requests in one turn, so a confused model can't go on for ever
 READ_LINES = 2000
 MAX_RESULT = 60_000        # characters of one tool result
@@ -204,6 +227,26 @@ def list_models(service: dict) -> list[str]:
     items = data.get("data") or data.get("models") or [] if isinstance(data, dict) else data
     names = [str(m.get("id") or m.get("name") or "") if isinstance(m, dict) else str(m) for m in items]
     return sorted({n.removeprefix("models/") for n in names if n})
+
+
+def _version(name: str) -> tuple:
+    return tuple(int(x) for x in re.findall(r"\d+", DATED.sub("", name))[:4])
+
+
+def suggest_models(url: str, names: list[str], limit: int = 3) -> list[str]:
+    """The models to offer first, so nobody has to know their names: the kinds the service's preset prefers, newest
+    first; models on this computer are all the user's own choice; otherwise the first few that are for chatting."""
+    chat = [n for n in names if not NOT_CHAT.search(n)] or list(names)
+    preset = next((p for p in PRESETS if p["url"] == url), None)
+    if preset and preset.get("local"):
+        return chat[:8]
+    picked: list[str] = []
+    for pattern in (preset or {}).get("prefer", []):
+        hits = [n for n in chat if re.search(pattern, n) and n not in picked]
+        if hits:
+            # the newest version; of equals, a plain name (which follows updates) over a dated or preview one
+            picked.append(max(hits, key=lambda n: (_version(n), not DATED.search(n), -len(n))))
+    return (picked or chat)[:limit]
 
 
 def stream(service: dict, body: dict, cancelled):

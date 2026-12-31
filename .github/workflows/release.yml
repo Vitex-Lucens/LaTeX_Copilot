@@ -52,8 +52,13 @@ jobs:
           cat > notes.md <<NOTES
           **Install or update**
 
-          - macOS, Linux, WSL: \`curl -fsSL $base/install.sh | bash\`
-          - Windows (PowerShell): \`irm $base/install.ps1 | iex\`
+          - **Mac:** open Terminal (press ⌘ Space, type Terminal, press Return), paste this line and press Return:
+            \`curl -fsSL $base/install.sh | bash\`
+          - **Windows:** open PowerShell (press the Windows key, type PowerShell, press Enter), paste this line and press Enter:
+            \`irm $base/install.ps1 | iex\`
+          - **Linux, WSL:** \`curl -fsSL $base/install.sh | bash\`
+
+          It asks which AI you'll use and, if there's no TeX, whether you'd like the quick one (Tectonic) or the full one. Press Enter to take the suggested answers. It needs no Homebrew.
 
           These install exactly this version. SHA-256 checksums of the attached files are in \`SHA256SUMS.txt\`.
           NOTES

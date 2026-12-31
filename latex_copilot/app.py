@@ -67,7 +67,7 @@ TOKEN = ""                        # this user's access key, set in main()
 TRASH = CACHE / "trash"
 TRUST_FILE = CACHE / "trust.json"   # what the user allowed per project (outside every project, out of Claude's reach)
 LLM_FILE = CACHE / "llm.json"       # the LLM services the user added, with their keys
-REPO = "Vitex-Lucens/latex_AI_copilot"
+REPO = "Vitex-Lucens/LaTeX_Copilot"
 UPDATE: dict = {}                   # {"version", "url"} when a newer release is out
 ACTIVITY: dict = {}                 # "seen": a request came in (started from the app icon, the app stops when idle)
 
@@ -311,10 +311,19 @@ def asked_engine() -> str:
     return {"pdflatex": "pdf", "xelatex": "xe", "lualatex": "lua"}[m.group(1).lower()] if m else S.engine
 
 
+def auto_engine() -> str:
+    """Auto: what the document asks for, or Tectonic when that isn't installed and the user has said to use Tectonic
+    for every project (a document can't say so itself: Tectonic lets it write files outside its project)."""
+    asked = asked_engine()
+    if not compiler_installed(asked) and compiler_installed("tectonic") and texsafety.load_trust(TRUST_FILE).get("tectonic"):
+        return "tectonic"
+    return asked
+
+
 def engine() -> str:
-    """The engine to compile with: the one chosen in the menu for this project, or else what the document asks for."""
+    """The engine to compile with: the one chosen in the menu for this project, or else Auto."""
     chosen = project_trust().get("compiler")
-    return chosen if chosen in COMPILERS else asked_engine()
+    return chosen if chosen in COMPILERS else auto_engine()
 
 
 def compiler_installed(name: str) -> bool:
@@ -323,7 +332,7 @@ def compiler_installed(name: str) -> bool:
 
 def compiler_view() -> dict:
     chosen = project_trust().get("compiler")
-    return {"chosen": chosen if chosen in COMPILERS else "auto", "used": engine(), "auto": asked_engine(),
+    return {"chosen": chosen if chosen in COMPILERS else "auto", "used": engine(), "auto": auto_engine(),
             "options": [{"id": k, "name": v, "installed": compiler_installed(k)} for k, v in COMPILERS.items()]}
 
 
@@ -374,6 +383,33 @@ def save_trust(data: dict):
     TRUST_FILE.write_text(json.dumps(data, indent=1), encoding="utf-8")
 
 
+def trust_tectonic_everywhere():
+    """Compile with Tectonic in every project whose own compiler isn't installed (the user said so on the page)."""
+    data = texsafety.load_trust(TRUST_FILE)
+    data["tectonic"] = True
+    save_trust(data)
+    slog("Tectonic allowed for every project")
+
+
+TECTONIC_ASK = ("This computer has Tectonic to compile LaTeX, not {wanted}. Choose at the top of the PDF pane whether to "
+                "use Tectonic: it can't stop a document from saving files outside its project folder, so it's for "
+                "documents you trust.")
+
+
+def compiler_block() -> dict | None:
+    """Why nothing can compile now, as a compile result: the compiler isn't installed, or only Tectonic is, and the
+    user hasn't said to use it yet."""
+    eng = engine()
+    if compiler_installed(eng):
+        return None
+    if compiler_installed("tectonic") and project_trust().get("compiler") not in COMPILERS:   # on Auto
+        return {"ok": False, "errors": TECTONIC_ASK.format(wanted=COMPILERS[eng]),
+                "blocked": {"kind": "tectonic", "wanted": COMPILERS[eng]}, "time": time.time()}
+    return {"ok": False, "errors": f"{COMPILERS[eng]} isn't installed on this computer (or latexmk, which runs it, "
+            "isn't). Choose another compiler at the top, or run the Latex-Copilot installer again: it installs TeX.",
+            "time": time.time()}
+
+
 def trust_project(files: list[str] | None = None, lualatex: bool | None = None):
     """Remember what the user allowed for this project. It's kept outside the project, so a document (or Claude,
     which only works inside the project) can't allow anything itself."""
@@ -403,9 +439,9 @@ def compile_tex(force: bool = False) -> dict:
         return S.last_compile
     trust = project_trust()
     eng = engine()
-    if not compiler_installed(eng):
-        S.last_compile = {"ok": False, "errors": f"{COMPILERS[eng]} isn't installed on this computer (or latexmk, which "
-                          "runs it, isn't). Choose another compiler at the top, or install it.", "time": time.time()}
+    block = compiler_block()
+    if block:
+        S.last_compile = block
         return S.last_compile
     if eng == "tectonic":
         return compile_tectonic(trust)
@@ -1172,6 +1208,13 @@ def login_view() -> dict:
     return {"state": LOGIN["state"], "output": text[-3000:], "url": urls[-1] if urls else ""}
 
 
+def later(seconds: float, fn):
+    """Run fn after a while, without keeping the app running until then (it stops by itself once its tab is closed)."""
+    t = threading.Timer(seconds, fn)
+    t.daemon = True
+    t.start()
+
+
 def start_login(console=False) -> str | None:
     """Run `claude auth login` in the background. It opens the browser and usually finishes by itself; if the
     browser shows a code instead, the page sends it here (the command reads it from standard input)."""
@@ -1206,7 +1249,49 @@ def start_login(console=False) -> str | None:
         LOGIN["state"] = "idle" if LOGIN.get("cancelled") else "done" if st.get("signedIn") else "failed"
         slog(f"claude sign-in ended: {LOGIN['state']}")
     threading.Thread(target=read, daemon=True).start()
-    threading.Timer(600, lambda: proc.poll() is None and kill_tree(proc)).start()   # give up after 10 minutes
+    later(600, lambda: proc.poll() is None and kill_tree(proc))      # give up after 10 minutes
+    return None
+
+
+# Installing Claude Code from the page, for people who didn't when they installed Latex-Copilot: Anthropic's own
+# installer, the same one the Latex-Copilot installers run. It needs no admin rights.
+CLAUDE_INSTALLER = {
+    "nt": ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "irm https://claude.ai/install.ps1 | iex"],
+    "posix": ["/bin/bash", "-c", "curl -fsSL https://claude.ai/install.sh | bash"],
+}
+INSTALL = {"proc": None, "output": "", "state": "idle"}
+
+
+def install_view() -> dict:
+    return {"state": INSTALL["state"], "output": ANSI.sub("", INSTALL["output"])[-1500:]}
+
+
+def start_claude_install() -> str | None:
+    proc = INSTALL["proc"]
+    if (proc and proc.poll() is None) or claude_command():
+        return None
+    cmd = CLAUDE_INSTALLER["nt" if os.name == "nt" else "posix"]
+    if os.name != "nt" and not shutil.which("curl"):
+        return "Installing Claude Code needs curl, which isn't on this computer. Run the Latex-Copilot installer again."
+    detach = ({"start_new_session": True} if os.name == "posix"
+              else {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)})
+    try:
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, encoding="utf-8", errors="replace", cwd=str(Path.home()), **detach)
+    except OSError as e:
+        return f"Couldn't start Claude Code's installer: {e}"
+    INSTALL.update(proc=proc, output="", state="running")
+    slog("installing Claude Code")
+
+    def read():
+        for line in proc.stdout:
+            INSTALL["output"] = (INSTALL["output"] + line)[-20000:]
+        proc.wait()
+        INSTALL["state"] = "done" if claude_command() else "failed"
+        claude_status(force=True)
+        slog(f"Claude Code install ended: {INSTALL['state']} (code {proc.returncode})")
+    threading.Thread(target=read, daemon=True).start()
+    later(900, lambda: proc.poll() is None and kill_tree(proc))      # give up after 15 minutes
     return None
 
 
@@ -1983,9 +2068,9 @@ class Handler(BaseHTTPRequestHandler):
                     proc.stdin.flush()
                 except OSError:
                     pass
-                threading.Timer(5, lambda: proc.poll() is None and kill_tree(proc)).start()
+                later(5, lambda: proc.poll() is None and kill_tree(proc))
                 LOGIN["state"] = "done"
-            return self.send_json({**st, "login": login_view()})
+            return self.send_json({**st, "login": login_view(), "install": install_view()})
         if path == "/api/llm":
             return self.send_json({"services": [llm.public(s) for s in llm.load(LLM_FILE)], "presets": llm.PRESETS})
         if path == "/api/chat":
@@ -2042,8 +2127,8 @@ class Handler(BaseHTTPRequestHandler):
             if not key and old and urlparse(old["url"])[:2] == urlparse(url)[:2]:
                 key = old.get("key", "")
             try:
-                return self.send_json({"models": llm.list_models(
-                    {"name": body.get("name") or urlparse(url).hostname, "url": url, "key": key})})
+                models = llm.list_models({"name": body.get("name") or urlparse(url).hostname, "url": url, "key": key})
+                return self.send_json({"models": models, "suggested": llm.suggest_models(url, models)})
             except llm.LlmError as e:
                 return self.send_json({"error": str(e)}, 400)
 
@@ -2056,6 +2141,10 @@ class Handler(BaseHTTPRequestHandler):
                 trust_project(files=S.outside_found)
             if body.get("lualatex"):
                 trust_project(lualatex=True)
+            if body.get("tectonic") == "always":
+                trust_tectonic_everywhere()
+            elif body.get("tectonic") == "project":
+                choose_compiler("tectonic")
             return self.send_json(compile_tex(force=True))     # latexmk would otherwise repeat the last result
 
         if self.path == "/api/file":
@@ -2184,6 +2273,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"error": "This project already has a LaTeX document."}, 409)
             if not pdf_import.gs_path():
                 return self.send_json({"error": pdf_import.GS_MISSING}, 400)
+            block = compiler_block()
+            if block:                      # the PDF pane shows what to do (for Tectonic, a button)
+                S.last_compile = block
+                return self.send_json({"error": block["errors"], "compile": block}, 409)
             with S.lock:
                 if S.job["state"] == "running":
                     return self.send_json({"error": f"{S.who} is still working on the last message."}, 409)
@@ -2200,6 +2293,10 @@ class Handler(BaseHTTPRequestHandler):
             body = self.read_json()
             err = start_login(console=bool(body.get("console")))
             return self.send_json({"error": err} if err else {"ok": True, "login": login_view()}, 400 if err else 200)
+
+        if self.path == "/api/claude/install":
+            err = start_claude_install()
+            return self.send_json({"error": err} if err else {"ok": True, "install": install_view()}, 400 if err else 200)
 
         if self.path == "/api/claude/login/code":
             code = (self.read_json().get("code") or "").strip()
@@ -2283,12 +2380,13 @@ def open_browser(url: str):
 
 INSTALLER = ("install.ps1 (Windows)" if os.name == "nt" else "install.sh")
 HINTS = {  # how to get each missing piece, per system
-    "tex": {"win": "install MiKTeX (winget install MiKTeX.MiKTeX) and Strawberry Perl (winget install StrawberryPerl.StrawberryPerl)",
-            "mac": "install MacTeX: brew install --cask mactex-no-gui (or download it from tug.org/mactex)",
-            "linux": "sudo apt install texlive-latex-extra texlive-fonts-recommended latexmk"},
+    "tex": {"win": "run the installer again and choose Quick (Tectonic) or Full (MiKTeX)",
+            "mac": "run the installer again and choose Quick (Tectonic) or Full (MacTeX, from tug.org/mactex)",
+            "linux": "run the installer again and choose Quick (Tectonic) or Full (sudo apt install texlive-latex-extra "
+                     "texlive-fonts-recommended latexmk)"},
     "perl": {"win": "latexmk needs Perl: winget install StrawberryPerl.StrawberryPerl, then open a new terminal"},
-    "gs": {"win": "download it from https://ghostscript.com/releases/gsdnld.html (or run install.ps1 again)",
-           "mac": "brew install ghostscript (MacTeX usually includes it)",
+    "gs": {"win": "run the installer again, or download it from https://ghostscript.com/releases/gsdnld.html",
+           "mac": "run the installer again (it offers Ghostscript), or download it from tug.org/mactex/morepackages.html",
            "linux": "sudo apt install ghostscript"},
     "claude": {"win": "irm https://claude.ai/install.ps1 | iex   (in PowerShell)",
                "mac": "curl -fsSL https://claude.ai/install.sh | bash",
@@ -2328,7 +2426,8 @@ def check_requirements() -> bool:
     latexmk = shutil.which("latexmk")
     tectonic = shutil.which("tectonic")
     if not latexmk and tectonic:
-        line(None, "latexmk", "not installed, so choose Tectonic as the compiler. For the others: " + hint("tex"))
+        line(True, "TeX", "Tectonic (Latex-Copilot asks before it first compiles with it). For pdfLaTeX, XeLaTeX and "
+             "LuaLaTeX, run the installer again and choose Full")
     elif not latexmk:
         line(False, "latexmk", "a TeX distribution is needed: " + hint("tex"))
         ok = False
@@ -2338,9 +2437,10 @@ def check_requirements() -> bool:
         line(works, "latexmk", first_line(out) if works else (hint("perl") or first_line(out)))
         ok &= works
     if tectonic:
-        line(True, "tectonic", first_line(run([tectonic, "--version"])[1]) + "  (optional compiler)")
+        line(True, "tectonic", first_line(run([tectonic, "--version"])[1]) + ("  (optional compiler)" if latexmk else ""))
     synctex = shutil.which("synctex")
-    line(bool(synctex) or (None if tectonic else False), "synctex", first_line(run([synctex, "--version"])[1]) if synctex else "comes with TeX: " + hint("tex"))
+    if synctex or not tectonic:                          # Tectonic writes SyncTeX itself
+        line(bool(synctex), "synctex", first_line(run([synctex, "--version"])[1]) if synctex else "comes with TeX: " + hint("tex"))
     ok &= bool(synctex or tectonic)
 
     gs = pdf_import.gs_path()
@@ -2353,24 +2453,24 @@ def check_requirements() -> bool:
         line(True, "LLMs", ", ".join(s["name"] for s in services) + "  (added in the chat panel)")
     claude = claude_command()
     if not claude and services:
-        line(None, "claude", "Claude Code isn't installed; your other LLMs work without it")
+        line(None, "claude", "Claude Code isn't installed; your other AIs work without it")
         print("\nAll set." if ok else f"\nInstall the missing pieces above (or run {INSTALLER} again), then run `latex-copilot --check`.")
         return ok
     if not claude:
-        line(False, "claude", "Claude Code is needed: " + hint("claude") + ", then run `claude` once to sign in. "
-             "Or add another LLM in Latex-Copilot's chat panel")
-        print(f"\nInstall the missing pieces above (or run {INSTALLER} again), then run `latex-copilot --check`.")
-        return False
+        # Not a fault: the app asks which AI to use when it opens, and can install Claude Code itself.
+        line(None, "AI", "none connected yet. Latex-Copilot asks which to use when it opens: Claude (it installs "
+             "Claude Code for you), ChatGPT, Gemini, a model on this computer, and others")
+        print("\nAll set." if ok else f"\nInstall the missing pieces above (or run {INSTALLER} again), then run `latex-copilot --check`.")
+        return ok
     line(True, "claude", first_line(run([*claude, "--version"])[1]))
     rc, out = run([*claude, "auth", "status"])
     try:
         signed_in = bool(json.loads(out[out.index("{"):]).get("loggedIn"))
     except ValueError:
         signed_in = True if rc == 0 else False if rc == 1 else None
-    line(signed_in, "sign-in", "signed in to Claude" if signed_in else
-         "use Sign in in Latex-Copilot's chat panel, or run `claude` once in a terminal" if signed_in is False else
-         "couldn't check; run `claude` once in a terminal to make sure you're signed in")
-    ok &= signed_in is not False or bool(services)
+    line(signed_in or None, "sign-in", "signed in to Claude" if signed_in else
+         "not yet: Latex-Copilot shows Sign in to Claude when it opens" if signed_in is False else
+         "couldn't check; Latex-Copilot shows Sign in to Claude if it's needed")
     print("\nAll set." if ok else f"\nInstall the missing pieces above (or run {INSTALLER} again), then run `latex-copilot --check`.")
     return ok
 
@@ -2526,7 +2626,7 @@ def main():
         sys.exit(f"Not a folder, .tex or .pdf file: {target}")
     missing = [t for t in ("latexmk", "synctex") if not shutil.which(t) and not shutil.which("tectonic")]
     if not claude_command() and not llm.load(LLM_FILE):
-        missing.append("claude (or another LLM, added in the chat panel)")
+        missing.append("claude (or another AI, connected in the chat panel)")
     if missing:
         print(f"warning: not found: {', '.join(missing)}. Run `latex-copilot --check` for help.", file=sys.stderr)
 

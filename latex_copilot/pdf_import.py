@@ -65,8 +65,9 @@ def gs_path() -> str | None:
     return shutil.which("rungs")                            # TeX Live's own Ghostscript on Windows
 
 
-GS_MISSING = ("Importing a PDF needs Ghostscript. Windows: https://ghostscript.com/releases/gsdnld.html (or run install.ps1 again) · "
-              "Ubuntu/Debian: sudo apt install ghostscript · macOS: brew install ghostscript (MacTeX already includes it).")
+GS_MISSING = ("Importing a PDF needs Ghostscript. Run the Latex-Copilot installer again: it offers to install it. Or: "
+              "Windows: https://ghostscript.com/releases/gsdnld.html · macOS: tug.org/mactex/morepackages.html · "
+              "Ubuntu/Debian: sudo apt install ghostscript.")
 
 
 def run_gs(args: list[str], timeout: int = 1200):

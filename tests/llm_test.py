@@ -134,6 +134,18 @@ def main():
     assert llm.find(app.LLM_FILE, f"svc:{svc['id']}:a:b/c")[1] == "a:b/c"
     assert llm.find(app.LLM_FILE, f"svc:{svc['id']}:nope") is None
 
+    step("models are picked for people who don't know their names")
+    url = {p["id"]: p["url"] for p in llm.PRESETS}
+    assert llm.suggest_models(url["openai"], ["gpt-4o", "gpt-5", "gpt-5.1", "gpt-5.1-2025-11-13", "gpt-5.1-mini", "gpt-image-1",
+                                              "text-embedding-3-large", "whisper-1"]) == ["gpt-5.1", "gpt-5.1-mini", "gpt-4o"]
+    assert llm.suggest_models(url["anthropic"], ["claude-sonnet-4-20250514", "claude-sonnet-4-5-20250929",
+                                                 "claude-opus-4-1-20250805"]) == ["claude-sonnet-4-5-20250929", "claude-opus-4-1-20250805"]
+    assert llm.suggest_models(url["gemini"], ["gemini-2.5-pro-preview-06-05", "gemini-2.5-pro", "gemini-2.0-flash",
+                                              "text-embedding-004"]) == ["gemini-2.5-pro", "gemini-2.0-flash"]
+    assert llm.suggest_models(url["ollama"], ["llama3.1:8b", "nomic-embed-text:latest", "qwen3:8b"]) == ["llama3.1:8b", "qwen3:8b"]
+    assert llm.suggest_models(base + "/v1", ["a", "b-embed", "c", "d", "e"]) == ["a", "c", "d"]
+    assert all(p.get("keyUrl", "").startswith("https://") for p in llm.PRESETS)
+
     step("file tools stay in the project")
     files = llm.Files(proj, [], app.TEXT_EXTS, lambda: app.walk_project()[1])
     for bad in ("../secret.tex", str(tmp / "secret.tex"), ".env", "/etc/passwd"):
@@ -241,6 +253,61 @@ def main():
         res = app.compile_tex()
         assert not res["ok"] and "main.tex:3: Undefined control sequence" in res["errors"], res
         print("checked")
+
+    step("only Tectonic on the computer: the page asks once, for this project or all of them")
+    (proj / "main.tex").write_text(DOC, encoding="utf-8")
+    app.choose_compiler("auto")
+    real_installed = app.compiler_installed
+    app.compiler_installed = lambda name: name == "tectonic"
+    try:
+        res = app.compile_tex(force=True)
+        assert not res["ok"] and res["blocked"] == {"kind": "tectonic", "wanted": "pdfLaTeX"}, res
+        assert app.compiler_view()["auto"] == "pdf"
+        app.choose_compiler("tectonic")                     # Just this project
+        assert app.engine() == "tectonic" and app.compiler_block() is None
+        app.choose_compiler("auto")
+        assert app.compiler_block()["blocked"]["kind"] == "tectonic"
+        app.trust_tectonic_everywhere()                     # all my projects
+        assert app.engine() == "tectonic" and app.compiler_view()["auto"] == "tectonic" and app.compiler_block() is None
+        if shutil.which("tectonic"):
+            res = app.compile_tex(force=True)
+            assert res["ok"], res
+            print("compiles with Tectonic once allowed")
+        app.compiler_installed = lambda name: name in ("tectonic", "pdf")
+        assert app.engine() == "pdf", "Tectonic stands in only when the document's own compiler is missing"
+        app.compiler_installed = lambda name: False
+        assert "installer" in app.compiler_block()["errors"] and "blocked" not in app.compiler_block()
+    finally:
+        app.compiler_installed = real_installed
+        data = texsafety.load_trust(app.TRUST_FILE)
+        data.pop("tectonic", None)
+        app.save_trust(data)
+
+    step("Claude Code can be installed from the page")
+    real_cmd, real_installer = app.claude_command, dict(app.CLAUDE_INSTALLER)
+    try:
+        app.claude_command = lambda: None
+        for k in app.CLAUDE_INSTALLER:
+            app.CLAUDE_INSTALLER[k] = [sys.executable, "-c", "print('installing'); import sys; sys.exit(1)"]
+        assert app.start_claude_install() is None and app.install_view()["state"] == "running"
+        for _ in range(100):
+            if app.install_view()["state"] != "running":
+                break
+            time.sleep(0.1)
+        assert app.install_view() == {"state": "failed", "output": "installing\n"}, app.install_view()
+        for k in app.CLAUDE_INSTALLER:
+            app.CLAUDE_INSTALLER[k] = [sys.executable, "-c", "print('done')"]
+        assert app.start_claude_install() is None
+        app.claude_command = lambda: ["claude"]             # what the installer put in place
+        for _ in range(100):
+            if app.install_view()["state"] != "running":
+                break
+            time.sleep(0.1)
+        assert app.install_view()["state"] == "done", app.install_view()
+    finally:
+        app.claude_command = real_cmd
+        app.CLAUDE_INSTALLER.update(real_installer)
+        app.CLAUDE.update(checked=0.0, data=None)
 
     server.shutdown()
     shutil.rmtree(tmp, ignore_errors=True)

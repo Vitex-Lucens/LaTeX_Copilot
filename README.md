@@ -11,38 +11,68 @@ No LaTeX source? Import a PDF, and Claude rebuilds it as an editable LaTeX docum
 
 ## Install
 
-**macOS, Ubuntu (or another Linux), or WSL:** paste this into a terminal:
+You copy one line into a window and press Enter. The installer does the rest, and asks before it installs anything.
 
-```bash
-curl -fsSL https://github.com/Vitex-Lucens/latex_AI_copilot/releases/latest/download/install.sh | bash
-```
+**On a Mac**
 
-**Windows 10 or 11:** paste this into PowerShell:
+1. Open **Terminal**: press **⌘ Space**, type `Terminal`, and press **Return**.
+2. Copy this line, paste it into Terminal (**⌘ V**), and press **Return**:
+   ```bash
+   curl -fsSL https://github.com/Vitex-Lucens/LaTeX_Copilot/releases/latest/download/install.sh | bash
+   ```
+3. Answer its questions. Pressing **Return** takes the suggested answer. When it asks for your password, type the one you use to log in to your Mac, then press **Return**. Nothing shows as you type; that's normal.
 
-```powershell
-irm https://github.com/Vitex-Lucens/latex_AI_copilot/releases/latest/download/install.ps1 | iex
-```
+**On Windows 10 or 11**
 
-The installer checks what Latex-Copilot needs and offers to install anything that's missing, asking before each step:
+1. Open **PowerShell**: press the **Windows** key, type `PowerShell`, and press **Enter**.
+2. Copy this line, paste it into PowerShell (right-click, or **Ctrl+V**), and press **Enter**:
+   ```powershell
+   irm https://github.com/Vitex-Lucens/LaTeX_Copilot/releases/latest/download/install.ps1 | iex
+   ```
+3. Answer its questions. Pressing **Enter** takes the suggested answer. If Windows asks whether to allow an app to make changes, choose **Yes**.
+
+**On Linux (or WSL):** run `curl -fsSL https://github.com/Vitex-Lucens/LaTeX_Copilot/releases/latest/download/install.sh | bash` in a terminal.
+
+When it's done, it offers to start Latex-Copilot. After that, start it from its app icon: **Launchpad** or **Spotlight** on a Mac, the **Start menu** or the desktop on Windows, or the applications menu on Linux.
+
+**What it asks**
+
+- **Which AI you'll use.** Choose **Claude** to use your Claude account (Pro, Max, Team or Enterprise). The installer then installs Claude Code, Anthropic's free program that connects Latex-Copilot to the account, and opens Claude's sign-in page. Or choose **another AI**: ChatGPT, Gemini, Mistral, DeepSeek, OpenRouter, or a model on your own computer. Nothing more is installed for those; you connect it in Latex-Copilot, as below.
+- **Which TeX**, if you don't have one yet. TeX is what turns LaTeX into a PDF.
+  - **Quick** (suggested): Tectonic. It's about 25 MB and needs no password. It downloads what each document needs the first time that document compiles, so the first compile takes a minute.
+  - **Full**: MacTeX on a Mac (a 6 GB download), TeX Live on Linux (about 1 GB), or MiKTeX on Windows. This is the standard TeX, and it works offline.
+- Whether to install anything else that's missing: **Python** (Latex-Copilot is written in it) and **Ghostscript** (to import PDFs).
+
+You don't need Homebrew or any other developer tools. Everything is downloaded from its makers, and checked before it runs:
 
 | | macOS | Ubuntu, Debian, WSL | Windows |
 |---|---|---|---|
-| **Python 3.10+** | Homebrew | apt | winget |
-| **TeX**, to compile | MacTeX (a 5 GB download) | TeX Live from apt (about 1 GB) | MiKTeX and Strawberry Perl, from winget |
-| **Ghostscript**, to import PDFs | Homebrew (MacTeX usually includes it) | apt | the official installer from ghostscript.com |
-| **Claude Code** | Anthropic's installer | Anthropic's installer | Anthropic's installer |
+| **Python 3.10+** | python.org's installer (or Homebrew, if you have it) | apt | winget, or python.org's installer |
+| **TeX**, Quick | Tectonic, from its GitHub releases | Tectonic | Tectonic |
+| **TeX**, Full | MacTeX, from tug.org | TeX Live, from apt | MiKTeX and Strawberry Perl, from winget |
+| **Ghostscript**, to import PDFs | MacTeX's Ghostscript package (or Homebrew) | apt | the official installer from ghostscript.com |
+| **Claude Code**, for Claude | Anthropic's installer | Anthropic's installer | Anthropic's installer |
 
-Then it installs the app and a `latex-copilot` command, and finishes with `latex-copilot --check`, which lists anything still missing.
-The app itself needs no admin rights: it lives in `~/.local/share/latex-copilot` (Windows: `%LOCALAPPDATA%\latex-copilot`).
-Installing TeX and the other tools asks for your password (macOS, Linux) or for permission (Windows).
+The app itself needs no admin rights: it lives in `~/.local/share/latex-copilot` (Windows: `%LOCALAPPDATA%\latex-copilot`), with a `latex-copilot` command. Installing Python, the full TeX and Ghostscript asks for your password (macOS, Linux) or for permission (Windows).
 
-The installer also adds a **Latex-Copilot app icon**: in Launchpad and Spotlight (macOS), the Start menu and the desktop (Windows), or the applications menu (Linux). The installer offers to sign you in to Claude straight away (it opens your browser). If you skip that, Latex-Copilot shows a **Sign in** button in its chat panel. It uses your own Claude account (Pro, Max, Team or Enterprise, or an Anthropic Console account), so there's no API key to manage. To use another LLM instead, see [Use another LLM](#use-another-llm).
+### Connect your AI
+
+The first time Latex-Copilot opens, its chat panel asks **Choose your AI**, unless the installer has already set one up:
+
+- **Claude:** press **Use Claude**. If Claude Code isn't installed, Latex-Copilot installs it, then opens Claude's sign-in page in your browser. Sign in there, and the panel says **Connected**. There's no key to manage.
+- **ChatGPT, Gemini and others:** pick one, press **Get a key** (it opens the service's page for that), copy the key, paste it in, and press **Connect**. Latex-Copilot finds the service's models and picks good ones. Change them under **Details** if you like.
+- **On this computer:** install [Ollama](https://ollama.com/download) or [LM Studio](https://lmstudio.ai), download a model there, then pick it here and press **Connect**. No key is needed, and nothing leaves your computer.
+
+Change or add AIs at any time with the chip next to the chat's title, or **Add another AI…** in the model menu. See [Use another LLM](#use-another-llm) for more.
+
+### More about installing
 
 - **From a copy** of this repository (a git clone or the zip): run `./install.sh` (macOS, Linux), or double-click `install.cmd` (Windows).
 - **To update:** run the installer again. When a new version is out, Latex-Copilot shows **Update** in its toolbar.
-- **Versions:** the commands above install the latest [release](https://github.com/Vitex-Lucens/latex_AI_copilot/releases), which has passed the tests on Windows, macOS and Ubuntu. Each release's own installer installs exactly that version, and its `SHA256SUMS.txt` lists the files' checksums.
+- **Versions:** the commands above install the latest [release](https://github.com/Vitex-Lucens/LaTeX_Copilot/releases), which has passed the tests on Windows, macOS and Ubuntu. Each release's own installer installs exactly that version, and its `SHA256SUMS.txt` lists the files' checksums.
+- **Without questions:** set `LATEX_COPILOT_YES=1` to take every suggestion, and `LATEX_COPILOT_AI=claude|other` and `LATEX_COPILOT_TEX=quick|full|none` to choose.
 - **To remove the app:** `~/.local/share/latex-copilot/install.sh --uninstall` (macOS, Linux) or `%LOCALAPPDATA%\latex-copilot\app\install.cmd -Uninstall` (Windows). Python, TeX, Ghostscript and Claude Code stay installed.
-- **Other Linux distributions:** install Python 3.10+, TeX with `latexmk`, and Ghostscript with your package manager; the installer then installs the app.
+- **Other Linux distributions:** the Quick TeX works everywhere. For the rest, install Python 3.10+, Ghostscript, and if you like the full TeX with `latexmk`, with your package manager.
 - **To check your setup** at any time: `latex-copilot --check`.
 
 ## Use
@@ -101,11 +131,12 @@ Conversion uses your Claude account like any other request: the model chosen und
 
 ### Use another LLM
 
-Pick **Add another LLM…** in the model menu under the message box, or click the chip at the top of the chat.
-Choose a service, paste your API key, press **Find models**, and save. Its models then appear in the model menu.
+Pick **Add another AI…** in the model menu under the message box, or click the chip at the top of the chat.
+Choose a service, press **Get a key** to open its page for that, paste the key, and press **Connect**. Latex-Copilot asks the service which models it has and picks good ones (newest first), which then appear in the model menu. To choose them yourself, open **Details**, press **Find models**, and list the ones you want.
 
 - **Services:** OpenAI, Google Gemini, Anthropic's API, Mistral, DeepSeek, OpenRouter, and any other service that speaks the OpenAI protocol (`/v1/chat/completions`).
-- **On your own computer:** Ollama and LM Studio need no key, and nothing leaves your machine.
+- **ChatGPT:** the key comes from OpenAI's developer site, which bills by use, separately from a ChatGPT subscription.
+- **On your own computer:** Ollama and LM Studio need no key, and nothing leaves your machine. Keep them open while you work.
 - **The model must support tools** (function calling), which is how it reads and edits your files. To import PDFs well it should also be able to see images. Small local models often struggle with long edits.
 - **What it can do:** the same as Claude here. It reads and edits text files in the project folder, and nothing else. It can't run commands. Undo works the same way.
 - **Your key** is kept in `~/.cache/latex-copilot/llm.json`, which only you can read, and is only sent to that service.
@@ -116,6 +147,7 @@ Choose a service, paste your API key, press **Find models**, and save. Its model
 The menu next to **Recompile** sets the compiler for the project: pdfLaTeX, XeLaTeX, LuaLaTeX or [Tectonic](https://tectonic-typesetting.github.io). Those you haven't installed are greyed out.
 **Auto** uses what the document asks for in its first lines (`% !TEX program = xelatex`), or else `--engine`.
 LuaLaTeX and Tectonic ask you first, because they let a document change files outside its project. Tectonic downloads the packages a document needs, so it also works without a TeX installation.
+When Tectonic is the only TeX on the computer (the installer's Quick choice), the PDF pane asks once: **Use Tectonic for all my projects**, or **Just this project**.
 
 ### Options
 

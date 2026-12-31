@@ -236,7 +236,9 @@ def main():
         code, headers, _ = request(port, "/api/raw?path=notes.html", full=True)
         assert code == 200 and headers["Content-Type"].startswith("text/plain"), headers["Content-Type"]
         claude = json.loads(request(port, "/api/claude"))
-        assert {"installed", "signedIn", "login"} <= claude.keys(), claude
+        assert {"installed", "signedIn", "login", "install"} <= claude.keys(), claude
+        code, _, _ = request(port, "/api/claude/install", {}, key=False, full=True)  # installing needs the key too
+        assert code == 403, code
         print("claude:", {k: claude[k] for k in ("installed", "signedIn", "method")})
         compiled = json.loads(request(port, "/api/compile", {}))
         assert compiled["ok"], compiled

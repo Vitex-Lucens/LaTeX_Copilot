@@ -1,18 +1,23 @@
 # Latex-Copilot installer for Windows 10 (1809 or later) and Windows 11.
 #
-#   irm https://raw.githubusercontent.com/Vitex-Lucens/latex_AI_copilot/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/Vitex-Lucens/LaTeX_Copilot/main/install.ps1 | iex
 #   double-click install.cmd    in a copy of the repository (git clone or zip)
 #   install.cmd -Uninstall      remove the app (Python, TeX, Ghostscript and Claude Code stay installed)
 #
-# It installs whatever is missing, asking before each step: Python, MiKTeX (TeX) and Strawberry Perl (which
-# latexmk needs) with winget, Ghostscript with its official installer, and Claude Code with Anthropic's.
-# Then it installs the app into %LOCALAPPDATA%\latex-copilot, with a `latex-copilot` command.
-# Run it again at any time to update. The app itself needs no admin rights.
+# It asks which AI you'll use and, if there's no TeX, which TeX you'd like, then installs whatever is missing,
+# asking before each step: Python (winget, or python.org's installer), TeX (Tectonic, small and without admin
+# rights, or MiKTeX and Strawberry Perl, which latexmk needs, with winget), Ghostscript with its official
+# installer, and for Claude, Claude Code with Anthropic's. Downloads are checked before they run: Tectonic
+# against its published SHA-256, the Python and Ghostscript installers against their makers' signatures.
+# Then it installs the app into %LOCALAPPDATA%\latex-copilot, with a `latex-copilot` command and Start-menu and
+# desktop icons, and offers to start it. Run it again at any time to update. The app itself needs no admin rights.
 #
 # Settings (environment variables; -Yes, -SkipPrereqs and -Uninstall also work after install.cmd):
-#   LATEX_COPILOT_YES=1            answer yes to every question
+#   LATEX_COPILOT_YES=1            answer yes to every question (and take the suggested choices)
+#   LATEX_COPILOT_AI=claude|other  the AI: Claude (installs Claude Code) or another (connected in the app)
+#   LATEX_COPILOT_TEX=quick|full|none   the TeX to install: Tectonic, MiKTeX, or none
 #   LATEX_COPILOT_SKIP_PREREQS=1   install only the app
-#   LATEX_COPILOT_NO_CLAUDE=1      don't offer to install Claude Code
+#   LATEX_COPILOT_NO_CLAUDE=1      don't offer to install Claude Code (the same as LATEX_COPILOT_AI=other)
 #   LATEX_COPILOT_REF=<branch|tag> the version to download (default: main)
 #   LATEX_COPILOT_SOURCE=<folder or .zip URL>   install from there instead of GitHub
 #
@@ -24,7 +29,7 @@
     $ProgressPreference = "SilentlyContinue"     # Invoke-WebRequest is very slow with its progress bar
     # GitHub needs TLS 1.2, which older Windows PowerShell doesn't always switch on by itself.
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    $Repo = "Vitex-Lucens/latex_AI_copilot"
+    $Repo = "Vitex-Lucens/LaTeX_Copilot"
     $Ref = if ($env:LATEX_COPILOT_REF) { $env:LATEX_COPILOT_REF } else { "main" }
     $Prefix = Join-Path $env:LOCALAPPDATA "latex-copilot"
     $AppDir = Join-Path $Prefix "app"
@@ -44,6 +49,21 @@
         if ($AssumeYes) { return $true }
         try { $answer = Read-Host "$question [Y/n]" } catch { return $false }
         return -not ($answer -match '^\s*[nN]')
+    }
+
+    # A numbered question: returns the number picked (the default with -Yes, 0 if nobody can answer).
+    function Choose([string]$question, [string[]]$options, [int]$default) {
+        if ($AssumeYes) { return $default }
+        Write-Host ""
+        Bold $question
+        for ($i = 0; $i -lt $options.Count; $i++) { Write-Host ("  {0}  {1}" -f ($i + 1), $options[$i]) }
+        while ($true) {
+            try { $answer = Read-Host "Type a number and press Enter [$default]" } catch { return 0 }
+            $answer = "$answer".Trim()
+            if (-not $answer) { return $default }
+            $n = 0
+            if ([int]::TryParse($answer, [ref]$n) -and $n -ge 1 -and $n -le $options.Count) { return $n }
+        }
     }
 
     # Run a program and return its exit code and output. Windows PowerShell 5.1 turns anything a program
@@ -87,9 +107,11 @@
 
     # Python 3.10 or newer: returns @{ Exe = full path; Launch = how the launcher should start it }.
     function Find-Python {
-        foreach ($cand in @("py|-3.13", "py|-3.12", "py|-3.11", "py|-3.10", "python|", "python3|")) {
+        $own = @(Get-ChildItem (Join-Path $env:LOCALAPPDATA "Programs\Python\Python3*\python.exe") -ErrorAction SilentlyContinue |
+                 Sort-Object FullName -Descending | ForEach-Object { $_.FullName + "|" })
+        foreach ($cand in (@("py|-3.13", "py|-3.12", "py|-3.11", "py|-3.10", "python|", "python3|") + $own)) {
             $exe, $flag = $cand -split "\|", 2
-            if (-not (Has $exe)) { continue }
+            if (-not ((Has $exe) -or (Test-Path $exe))) { continue }
             $arguments = @()
             if ($flag) { $arguments += $flag }
             $arguments += @("-c", "import sys; print(sys.executable) if sys.version_info >= (3, 10) else sys.exit(1)")
@@ -142,9 +164,61 @@
         }
     }
 
+    # Tectonic: one program, in Latex-Copilot's own bin folder, so it needs no admin rights.
+    $TectonicVersion = "0.17.0"
+    $TectonicSha256 = "f61ce51f0b0ade1015b7de7ef368541c5424e9756ecbd0d7af97d6d48030845f"
+    function Install-Tectonic {
+        try {
+            $zip = Join-Path ([IO.Path]::GetTempPath()) "tectonic-$TectonicVersion.zip"
+            Bold "Downloading Tectonic $TectonicVersion (about 25 MB)..."
+            Invoke-WebRequest -UseBasicParsing -OutFile $zip -Uri ("https://github.com/tectonic-typesetting/tectonic/releases/download/" +
+                "tectonic%40$TectonicVersion/tectonic-$TectonicVersion-x86_64-pc-windows-msvc.zip")
+            if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne $TectonicSha256) {
+                Remove-Item $zip -ErrorAction SilentlyContinue
+                throw "the download isn't the published one (its checksum differs), so it wasn't installed"
+            }
+            New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
+            $unpack = Join-Path ([IO.Path]::GetTempPath()) ("tectonic-" + [guid]::NewGuid().ToString("N"))
+            Expand-Archive -Path $zip -DestinationPath $unpack
+            Copy-Item -Force (Join-Path $unpack "tectonic.exe") (Join-Path $BinDir "tectonic.exe")
+            Remove-Item -Recurse -Force $unpack, $zip -ErrorAction SilentlyContinue
+            Add-UserPath $BinDir
+            Say "Tectonic installed: $(Join-Path $BinDir 'tectonic.exe')"
+        } catch {
+            Warn "Couldn't install Tectonic ($_). Run this again, or choose Full."
+        }
+    }
+
+    # Python: with winget, or else python.org's installer, just for this user (no admin rights).
+    $PythonVersion = "3.13.14"
+    function Install-Python {
+        if (Has "winget") {
+            Winget-Install "Python.Python.3.13" "Python"
+            if (Find-Python) { return }
+        }
+        try {
+            $arch = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "amd64" }
+            $exe = Join-Path ([IO.Path]::GetTempPath()) "python-$PythonVersion-$arch.exe"
+            Bold "Downloading Python $PythonVersion from python.org..."
+            Invoke-WebRequest -UseBasicParsing -OutFile $exe -Uri "https://www.python.org/ftp/python/$PythonVersion/python-$PythonVersion-$arch.exe"
+            $sig = Get-AuthenticodeSignature -FilePath $exe
+            if ($sig.Status -ne "Valid" -or $sig.SignerCertificate.Subject -notmatch "Python Software Foundation") {
+                Remove-Item $exe -ErrorAction SilentlyContinue
+                throw "the download isn't signed by the Python Software Foundation (signature: $($sig.Status)), so it wasn't run"
+            }
+            Say "Installing Python (just for you, so Windows doesn't need to ask)..."
+            Start-Process -FilePath $exe -Wait -ArgumentList @("/quiet", "InstallAllUsers=0", "PrependPath=1", "Include_launcher=1",
+                "InstallLauncherAllUsers=0", "Include_test=0")
+            Remove-Item $exe -ErrorAction SilentlyContinue
+            Refresh-Path
+        } catch {
+            Warn "Couldn't install Python ($_). Get it from https://www.python.org/downloads/, then run this again."
+        }
+    }
+
     function Winget-Install([string]$id, [string]$what) {
         if (-not (Has "winget")) {
-            Warn "winget (Windows' package manager) isn't available here, so install $what yourself (see the README)."
+            Warn "winget (Windows' package manager) isn't available here, so install $what yourself (see the README), or run this again and choose Quick."
             return
         }
         Say "winget install --id $id"
@@ -169,6 +243,10 @@
     }
 
     Bold "Latex-Copilot installer (Windows)"
+    if (-not $SkipPrereqs -and -not $AssumeYes) {
+        Say "This sets up Latex-Copilot and what it needs. It asks a few questions: press Enter to take the"
+        Say "suggested answer. It takes a few minutes. If Windows asks whether to allow changes, choose Yes."
+    }
     Refresh-Path
 
     # ------------------------------------------------------------------ the app's files
@@ -195,13 +273,40 @@
 
     # ------------------------------------------------------------------ what it needs
     if (-not $SkipPrereqs) {
-        Bold "Checking what Latex-Copilot needs..."
-        if (-not (Find-Python)) {
-            if (Ask "Python 3.10 or newer is needed. Install Python 3.12 with winget?") { Winget-Install "Python.Python.3.12" "Python" }
+        # Which AI: Claude needs Claude Code; any other is connected in the app, with nothing to install.
+        $AI = $env:LATEX_COPILOT_AI
+        if ($env:LATEX_COPILOT_NO_CLAUDE -eq "1") { $AI = "other" }
+        if (-not $AI) {
+            if (Claude-Found) { $AI = "claude" }
+            else {
+                $n = Choose "Which AI will you use in Latex-Copilot?" @(
+                    "Claude, with your Claude account (Pro, Max, Team or Enterprise)",
+                    "Another one: ChatGPT, Gemini, Mistral, DeepSeek, OpenRouter, or a model on this computer. You connect it in Latex-Copilot.") 1
+                $AI = @("", "claude", "other")[$n]
+            }
         }
-        if (-not (Has "latexmk")) {
-            Say "TeX isn't installed. MiKTeX is a TeX for Windows that fetches extra packages when a document needs them."
-            if (Ask "Install MiKTeX with winget?") { Winget-Install "MiKTeX.MiKTeX" "MiKTeX" }
+        # Which TeX, if there's none: Tectonic (small, no admin rights) or MiKTeX.
+        $Tex = $env:LATEX_COPILOT_TEX
+        if (-not $Tex) {
+            if ((Has "latexmk") -or (Has "tectonic")) { $Tex = "have" }
+            else {
+                $n = Choose "Latex-Copilot needs TeX, which turns LaTeX into PDF. Which would you like?" @(
+                    "Quick: Tectonic. About 25 MB, ready in a minute. It downloads what each document needs the first time it compiles.",
+                    "Full: MiKTeX, the standard TeX for Windows, with Strawberry Perl. About 1 GB; Windows asks for permission.",
+                    "Neither for now") 1
+                $Tex = @("none", "quick", "full", "none")[$n]
+            }
+        }
+
+        Write-Host ""
+        Bold "Getting what Latex-Copilot needs..."
+        if (-not (Find-Python)) {
+            if (Ask "Python 3.10 or newer is needed (Latex-Copilot is written in it). Install Python?") { Install-Python }
+        }
+        if ($Tex -eq "quick") { Install-Tectonic }
+        if ($Tex -eq "full") {
+            Say "MiKTeX fetches extra LaTeX packages when a document needs them."
+            Winget-Install "MiKTeX.MiKTeX" "MiKTeX"
         }
         if (Has "initexmf") {
             # MiKTeX: install missing packages automatically, instead of asking in a pop-up the app can't show.
@@ -212,10 +317,11 @@
             if (Ask "Install Strawberry Perl with winget?") { Winget-Install "StrawberryPerl.StrawberryPerl" "Strawberry Perl" }
         }
         if (-not (Ghostscript-Found)) {
-            if (Ask "Install Ghostscript (needed to import PDFs) from ghostscript.com?") { Install-Ghostscript }
+            Say "Ghostscript lets Latex-Copilot rebuild a PDF as LaTeX (Import a PDF)."
+            if (Ask "Install Ghostscript from ghostscript.com? Windows asks for permission.") { Install-Ghostscript }
         }
-        if (-not (Claude-Found) -and $env:LATEX_COPILOT_NO_CLAUDE -ne "1") {
-            Say "Claude Code is what does the work in Latex-Copilot; it uses your own Claude account."
+        if (-not (Claude-Found) -and $AI -eq "claude") {
+            Say "Claude Code is Anthropic's free program that connects Latex-Copilot to your Claude account."
             if (Ask "Install Claude Code with Anthropic's official installer?") {
                 & powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://claude.ai/install.ps1 | iex"
                 Add-UserPath $ClaudeBin           # the official installer doesn't add it to PATH itself
@@ -243,7 +349,7 @@
 
     $py = Find-Python
     if (-not $py) {
-        throw "Python 3.10 or newer is needed. Install it (winget install Python.Python.3.12, or from python.org), then open a new terminal and run this again."
+        throw "Python 3.10 or newer is needed. Run this again and let it install Python, or get it from https://www.python.org/downloads/ and then run this again."
     }
 
     # ------------------------------------------------------------------ the app
@@ -312,11 +418,21 @@
     $checked = ($LASTEXITCODE -eq 0)
     $ErrorActionPreference = $saved
     Write-Host ""
-    Bold "Done. Start Latex-Copilot from the Start menu or the desktop icon; it asks which folder to work in."
+    Bold "Done. Next time, start Latex-Copilot from the Start menu or the desktop icon; it asks which folder to work in."
     Say "Or open a new terminal and run:  cd path\to\your\latex\project ; latex-copilot"
     Say "To rebuild a PDF as LaTeX:  latex-copilot path\to\file.pdf"
     if (-not $checked) {
         Say "Something above is still missing. Run this installer again, or install it yourself (see the README)."
-        Say "Not signed in to Claude yet? Latex-Copilot's chat panel has a Sign in button."
+    }
+
+    # Start it now, the way the icon does (not on CI).
+    $icon = $Shortcuts | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ($icon -and $env:CI -ne "true") {
+        Write-Host ""
+        if (Ask "Start Latex-Copilot now?") {
+            Start-Process -FilePath $icon
+            Say "It asks which folder to work in (or make a new one there), then opens in your browser,"
+            Say "where it asks which AI to use if none is set up yet. You can close this window."
+        }
     }
 } @args

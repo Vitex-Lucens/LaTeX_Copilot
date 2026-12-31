@@ -27,12 +27,13 @@ jobs:
         with:
           node-version: "20"
 
-      # ---- Ubuntu: install.sh installs TeX and Ghostscript itself (apt), as for users
+      # ---- Ubuntu: install.sh installs TeX and Ghostscript itself (apt), as for users who choose Full
       - name: install.sh (Ubuntu, with prerequisites)
         if: runner.os == 'Linux'
         env:
           LATEX_COPILOT_YES: "1"
           LATEX_COPILOT_NO_CLAUDE: "1"
+          LATEX_COPILOT_TEX: full
         run: ./install.sh
 
       # ---- macOS: BasicTeX instead of MacTeX (5 GB is too slow for CI), then install.sh for the app
@@ -45,24 +46,55 @@ jobs:
           export PATH="/Library/TeX/texbin:$PATH"
           sudo tlmgr update --self
           sudo tlmgr install latexmk synctex pgf geometry xcolor
-      - name: install.sh (macOS)
+      # install.sh with its Quick TeX, Tectonic (the TeX above is already there for the other compilers)
+      - name: install.sh (macOS, with Tectonic)
         if: runner.os == 'macOS'
         env:
-          LATEX_COPILOT_SKIP_PREREQS: "1"
-        run: ./install.sh
+          LATEX_COPILOT_YES: "1"
+          LATEX_COPILOT_NO_CLAUDE: "1"
+          LATEX_COPILOT_TEX: quick
+        run: |
+          ./install.sh
+          "$HOME/.local/bin/tectonic" --version
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      # On a Mac without Homebrew, install.sh installs python.org's Python and MacTeX's Ghostscript, but only if
+      # pkgutil says their makers signed them: check that it says so in the words install.sh looks for.
+      - name: macOS packages are signed as install.sh expects
+        if: runner.os == 'macOS'
+        run: |
+          ver="$(sed -n 's/^PYTHON_VERSION="\([^"]*\)".*/\1/p' install.sh)"
+          psf="$(sed -n 's/^PSF="\([^"]*\)".*/\1/p' install.sh)"
+          koch="$(sed -n 's/^MACTEX="\([^"]*\)".*/\1/p' install.sh)"
+          test -n "$ver" && test -n "$psf" && test -n "$koch"
+          curl -fsSL -o python.pkg "https://www.python.org/ftp/python/$ver/python-$ver-macos11.pkg"
+          curl -fsSL -o gs.pkg "https://mirror.ctan.org/systems/mac/mactex/Ghostscript.pkg"
+          for f in python.pkg:"$psf" gs.pkg:"$koch"; do
+            out="$(pkgutil --check-signature "${f%%:*}")"
+            echo "$out"
+            echo "$out" | grep -q "signed by a developer certificate issued by Apple"
+            echo "$out" | grep -qF "${f#*:}"
+          done
+          rm -f python.pkg gs.pkg
 
       # ---- Windows: install.ps1 first (it doesn't need TeX), then the same TeX set-up install.ps1 makes for
       # users (MiKTeX installing packages on demand, Perl for latexmk, Ghostscript in Program Files), with
       # Chocolatey because CI machines have no winget
-      - name: install.ps1 (Windows PowerShell 5.1)
+      # install.ps1 with its Quick TeX, Tectonic, and Ghostscript from its official installer
+      - name: install.ps1 (Windows PowerShell 5.1, with Tectonic)
         if: runner.os == 'Windows'
         shell: powershell
         env:
-          LATEX_COPILOT_SKIP_PREREQS: "1"
+          LATEX_COPILOT_YES: "1"
+          LATEX_COPILOT_NO_CLAUDE: "1"
+          LATEX_COPILOT_TEX: quick
         # an error in install.ps1 still fails the step; `exit 0` only drops the exit code of its final
-        # `latex-copilot --check`, which reports Claude Code missing here
+        # `latex-copilot --check`
         run: |
           try { .\install.ps1 } catch { Write-Host ("::error title=install.ps1::" + ("$_`n" + $_.ScriptStackTrace).Replace("%", "%25").Replace("`r", "%0D").Replace("`n", "%0A")); exit 1 }
+          $tectonic = "$env:LOCALAPPDATA\latex-copilot\bin\tectonic.exe"
+          & $tectonic --version
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error title=Tectonic::install.ps1 didn't install a working Tectonic"; exit 1 }
+          Add-Content -Path $env:GITHUB_PATH -Value "$env:LOCALAPPDATA\latex-copilot\bin"
           exit 0
 
       - name: latex-copilot --version (Windows)
